@@ -6,6 +6,19 @@ import os
 load_dotenv()
 
 
+def _as_bool(value: str | None, default: bool) -> bool:
+    if value is None:
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "y", "on"}
+
+
+def _as_csv(value: str | None, default: list[str]) -> list[str]:
+    if value is None:
+        return default
+    parsed = [item.strip() for item in value.split(",") if item.strip()]
+    return parsed or default
+
+
 class Settings(BaseModel):
     app_name: str = os.getenv("APP_NAME", "ai-drill")
     app_env: str = os.getenv("APP_ENV", "dev")
@@ -24,6 +37,29 @@ class Settings(BaseModel):
 
     default_niche: str = os.getenv("DEFAULT_NICHE", "local business customer-review intelligence")
     discovery_max_signals: int = int(os.getenv("DISCOVERY_MAX_SIGNALS", "40"))
+    offer_forge_default_channel: str = os.getenv("OFFER_FORGE_DEFAULT_CHANNEL", "email")
+    fulfillment_default_artifact_type: str = os.getenv("FULFILLMENT_DEFAULT_ARTIFACT_TYPE", "weekly_market_hole_brief")
+    learning_prompt_key: str = os.getenv("LEARNING_PROMPT_KEY", "delivery_agent.fulfillment_markdown")
+    scout_use_live_sources: bool = _as_bool(os.getenv("SCOUT_USE_LIVE_SOURCES"), True)
+    scout_http_timeout_seconds: float = float(os.getenv("SCOUT_HTTP_TIMEOUT_SECONDS", "1.2"))
+    scout_enable_rss_adapter: bool = _as_bool(os.getenv("SCOUT_ENABLE_RSS_ADAPTER"), True)
+    scout_enable_reddit_adapter: bool = _as_bool(os.getenv("SCOUT_ENABLE_REDDIT_ADAPTER"), True)
+    scout_enable_hn_api_adapter: bool = _as_bool(os.getenv("SCOUT_ENABLE_HN_API_ADAPTER"), True)
+    scout_reddit_subreddits: list[str] = _as_csv(
+        os.getenv("SCOUT_REDDIT_SUBREDDITS"),
+        ["smallbusiness"],
+    )
+    scout_rss_urls: list[str] = _as_csv(
+        os.getenv("SCOUT_RSS_URLS"),
+        [
+            "https://hnrss.org/frontpage",
+        ],
+    )
+    judge_weight_frequency: float = float(os.getenv("JUDGE_WEIGHT_FREQUENCY", "0.24"))
+    judge_weight_urgency: float = float(os.getenv("JUDGE_WEIGHT_URGENCY", "0.22"))
+    judge_weight_willingness_to_pay: float = float(os.getenv("JUDGE_WEIGHT_WILLINGNESS_TO_PAY", "0.22"))
+    judge_weight_delivery_simplicity: float = float(os.getenv("JUDGE_WEIGHT_DELIVERY_SIMPLICITY", "0.16"))
+    judge_weight_repeatability: float = float(os.getenv("JUDGE_WEIGHT_REPEATABILITY", "0.16"))
 
     litellm_model: str = os.getenv("LITELLM_MODEL", "gpt-4o-mini")
 
@@ -42,6 +78,26 @@ class Settings(BaseModel):
     @property
     def langfuse_enabled(self) -> bool:
         return bool(self.langfuse_public_key and self.langfuse_secret_key)
+
+    @property
+    def judge_weights(self) -> dict[str, float]:
+        return {
+            "frequency": self.judge_weight_frequency,
+            "urgency": self.judge_weight_urgency,
+            "willingness_to_pay": self.judge_weight_willingness_to_pay,
+            "delivery_simplicity": self.judge_weight_delivery_simplicity,
+            "repeatability": self.judge_weight_repeatability,
+        }
+
+    @property
+    def scout_adapter_config(self) -> dict:
+        return {
+            "enable_rss_adapter": self.scout_enable_rss_adapter,
+            "enable_reddit_adapter": self.scout_enable_reddit_adapter,
+            "enable_hn_api_adapter": self.scout_enable_hn_api_adapter,
+            "reddit_subreddits": self.scout_reddit_subreddits,
+            "rss_urls": self.scout_rss_urls,
+        }
 
 
 @lru_cache

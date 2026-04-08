@@ -3,18 +3,33 @@ from pydantic import BaseModel, Field
 
 from packages.config.settings import get_settings
 from packages.db.repository import DatabaseUnavailableError, OpportunityRepository
-from packages.health.checks import check_postgres, check_qdrant
+from packages.graph.fulfillment_assembly import run_fulfillment_assembly_workflow
 from packages.graph.hole_discovery import run_hole_discovery_workflow
+from packages.graph.offer_forge import run_offer_forge_workflow
+from packages.health.checks import check_postgres, check_qdrant
 
 settings = get_settings()
 repo = OpportunityRepository(settings)
 
-app = FastAPI(title="AI Drill API", version="0.2.0")
+app = FastAPI(title="AI Drill API", version="0.3.0")
 
 
 class HoleDiscoveryRequest(BaseModel):
     niche: str | None = Field(default=None)
     max_signals: int | None = Field(default=None, ge=1, le=500)
+    skip_persist: bool = Field(default=False)
+    seed_signals: list[dict] | None = Field(default=None)
+
+
+class OfferForgeRequest(BaseModel):
+    opportunity_id: int | None = Field(default=None, ge=1)
+    channel: str | None = Field(default=None)
+    skip_persist: bool = Field(default=False)
+
+
+class FulfillmentAssemblyRequest(BaseModel):
+    order_id: int | None = Field(default=None, ge=1)
+    artifact_type: str | None = Field(default=None)
     skip_persist: bool = Field(default=False)
 
 
@@ -63,6 +78,29 @@ def run_hole_discovery(payload: HoleDiscoveryRequest):
         settings=settings,
         niche=payload.niche,
         max_signals=payload.max_signals,
+        seed_signals=payload.seed_signals,
+        skip_persist=payload.skip_persist,
+    )
+    return result
+
+
+@app.post("/workflows/offer-forge/run")
+def run_offer_forge(payload: OfferForgeRequest):
+    result = run_offer_forge_workflow(
+        settings=settings,
+        opportunity_id=payload.opportunity_id,
+        channel=payload.channel,
+        skip_persist=payload.skip_persist,
+    )
+    return result
+
+
+@app.post("/workflows/fulfillment-assembly/run")
+def run_fulfillment_assembly(payload: FulfillmentAssemblyRequest):
+    result = run_fulfillment_assembly_workflow(
+        settings=settings,
+        order_id=payload.order_id,
+        artifact_type=payload.artifact_type,
         skip_persist=payload.skip_persist,
     )
     return result

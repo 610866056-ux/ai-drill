@@ -2,9 +2,10 @@ from hashlib import sha1
 from typing import Any, TypedDict
 
 from packages.agents.hole_discovery import (
+    build_scout_agent,
+    build_judge_with_weights,
     cluster_signal_items,
-    collect_market_signals,
-    score_clusters_for_opportunities,
+    scout_source_breakdown,
 )
 from packages.config.settings import Settings
 from packages.db.repository import DatabaseUnavailableError, OpportunityRepository
@@ -27,6 +28,9 @@ class HoleDiscoveryState(TypedDict, total=False):
     deduped_signals: list[dict[str, Any]]
     clusters: list[dict[str, Any]]
     opportunities: list[dict[str, Any]]
+    scout_report: dict[str, Any]
+    synthesizer_report: dict[str, Any]
+    judge_report: dict[str, Any]
     persisted_opportunity_ids: list[int]
     warnings: list[str]
     review_packet: dict[str, Any]
@@ -77,6 +81,9 @@ def run_hole_discovery_workflow(
     return {
         "niche": final_state.get("niche", resolved_niche),
         "opportunities": final_state.get("opportunities", []),
+        "scout_report": final_state.get("scout_report", {}),
+        "synthesizer_report": final_state.get("synthesizer_report", {}),
+        "judge_report": final_state.get("judge_report", {}),
         "persisted_opportunity_ids": final_state.get("persisted_opportunity_ids", []),
         "review_packet": final_state.get("review_packet", {}),
         "generated_brief": final_state.get("generated_brief", ""),
@@ -86,10 +93,13 @@ def run_hole_discovery_workflow(
 
 def _build_graph(settings: Settings, skip_persist: bool):
     builder = StateGraph(HoleDiscoveryState)
-    builder.add_node("collect_signals", _wrap_traced("collect_signals", _collect_signals_node))
+    builder.add_node("collect_signals", _wrap_traced("collect_signals", _collect_signals_node(settings=settings)))
     builder.add_node("dedupe_and_embed", _wrap_traced("dedupe_and_embed", _dedupe_node))
     builder.add_node("cluster_pains", _wrap_traced("cluster_pains", _cluster_node))
-    builder.add_node("score_opportunities", _wrap_traced("score_opportunities", _score_node))
+    builder.add_node(
+        "score_opportunities",
+        _wrap_traced("score_opportunities", _score_node(settings=settings)),
+    )
     builder.add_node(
         "persist_ranked",
         _wrap_traced("persist_ranked", _persist_node(settings=settings, skip_persist=skip_persist)),
@@ -117,13 +127,32 @@ def _wrap_traced(step_name: str, fn):
     return _inner
 
 
-def _collect_signals_node(state: HoleDiscoveryState) -> dict[str, Any]:
-    signals = collect_market_signals(
-        niche=state["niche"],
-        max_signals=state["max_signals"],
-        seed_signals=state.get("seed_signals"),
+def _collect_signals_node(settings: Settings):
+    scout = build_scout_agent(
+        use_live_sources=settings.scout_use_live_sources,
+        timeout_seconds=settings.scout_http_timeout_seconds,
+        adapter_config=settings.scout_adapter_config,
     )
-    return {"raw_signals": signals}
+
+    def _inner(state: HoleDiscoveryState) -> dict[str, Any]:
+        signals = scout.collect(
+            niche=state["niche"],
+            max_signals=state["max_signals"],
+            seed_signals=state.get("seed_signals"),
+        )
+        scout_report = {
+            "signal_count": len(signals),
+            "source_type_breakdown": scout_source_breakdown(signals),
+            "live_sources_enabled": settings.scout_use_live_sources,
+            "collection_mode": (
+                signals[0].get("source_metadata", {}).get("collection_mode")
+                if signals
+                else "none"
+            ),
+        }
+        return {"raw_signals": signals, "scout_report": scout_report}
+
+    return _inner
 
 
 def _dedupe_node(state: HoleDiscoveryState) -> dict[str, Any]:
@@ -142,15 +171,29 @@ def _dedupe_node(state: HoleDiscoveryState) -> dict[str, Any]:
 
 def _cluster_node(state: HoleDiscoveryState) -> dict[str, Any]:
     clusters = cluster_signal_items(state.get("deduped_signals", []))
-    return {"clusters": clusters}
+    synthesizer_report = {
+        "cluster_count": len(clusters),
+        "top_cluster_key": clusters[0]["cluster_key"] if clusters else None,
+    }
+    return {"clusters": clusters, "synthesizer_report": synthesizer_report}
 
 
-def _score_node(state: HoleDiscoveryState) -> dict[str, Any]:
-    opportunities = score_clusters_for_opportunities(
-        niche=state["niche"],
-        clusters=state.get("clusters", []),
-    )
-    return {"opportunities": opportunities}
+def _score_node(settings: Settings):
+    judge = build_judge_with_weights(settings.judge_weights)
+
+    def _inner(state: HoleDiscoveryState) -> dict[str, Any]:
+        opportunities = judge.score(
+            niche=state["niche"],
+            clusters=state.get("clusters", []),
+        )
+        judge_report = {
+            "weights": settings.judge_weights,
+            "opportunities_ranked": len(opportunities),
+            "top_score": opportunities[0]["total_score"] if opportunities else 0,
+        }
+        return {"opportunities": opportunities, "judge_report": judge_report}
+
+    return _inner
 
 
 def _persist_node(settings: Settings, skip_persist: bool):
@@ -186,6 +229,7 @@ def _review_node(state: HoleDiscoveryState) -> dict[str, Any]:
             "score": opportunity["total_score"],
             "pain_statement": opportunity["pain_statement"],
             "promise": opportunity["promise"],
+            "rationale": opportunity.get("rationale", ""),
         }
         for idx, opportunity in enumerate(opportunities)
     ]
@@ -193,6 +237,11 @@ def _review_node(state: HoleDiscoveryState) -> dict[str, Any]:
     review_packet = {
         "approval_required": True,
         "checkpoint": "publish opportunity to pipeline",
+        "reports": {
+            "scout": state.get("scout_report", {}),
+            "synthesizer": state.get("synthesizer_report", {}),
+            "judge": state.get("judge_report", {}),
+        },
         "top_ranked": ranked[:5],
     }
     generated_brief = build_weekly_market_hole_brief(

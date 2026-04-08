@@ -8,7 +8,7 @@ from packages.graph import hole_discovery
 @unittest.skipIf(hole_discovery.StateGraph is None, "langgraph is not installed")
 class HoleDiscoveryWorkflowTests(unittest.TestCase):
     def test_run_hole_discovery_generates_ranked_opportunities(self):
-        settings = Settings()
+        settings = Settings(scout_use_live_sources=False)
         result = hole_discovery.run_hole_discovery_workflow(
             settings=settings,
             niche="local business customer-review intelligence",
@@ -18,6 +18,10 @@ class HoleDiscoveryWorkflowTests(unittest.TestCase):
 
         self.assertGreater(len(result["opportunities"]), 0)
         self.assertTrue(result["review_packet"]["approval_required"])
+        self.assertIn("scout_report", result)
+        self.assertIn("synthesizer_report", result)
+        self.assertIn("judge_report", result)
+        self.assertIn("collection_mode", result["scout_report"])
         self.assertIn("Weekly Market-Hole Brief", result["generated_brief"])
         self.assertIn("Persistence skipped by request.", result["warnings"])
 

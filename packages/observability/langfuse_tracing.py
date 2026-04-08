@@ -77,4 +77,20 @@ def _compact_for_trace(payload: dict[str, Any]) -> dict[str, Any]:
         ]
     if "generated_brief" in compact:
         compact["generated_brief"] = "markdown_generated"
+    if "task_graph" in compact:
+        compact["task_graph"] = f"{len(compact['task_graph'])} tasks"
+    if "delivery_artifact" in compact and isinstance(compact["delivery_artifact"], dict):
+        artifact = compact["delivery_artifact"]
+        compact["delivery_artifact"] = {
+            "artifact_type": artifact.get("artifact_type"),
+            "title": artifact.get("title"),
+            "confidence": artifact.get("confidence"),
+        }
+    if "learning_asset" in compact and isinstance(compact["learning_asset"], dict):
+        learning = compact["learning_asset"]
+        compact["learning_asset"] = {
+            "prompt_key": learning.get("prompt_key"),
+            "prompt_version": learning.get("prompt_version"),
+            "eval_score": learning.get("eval_score"),
+        }
     return compact
