@@ -1,0 +1,91 @@
+{
+  "name": "AI Drill - Hole Discovery Scheduled Ingestion",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 24
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        260,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8000/workflows/hole-discovery/run",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"skip_persist\": false\n}"
+      },
+      "id": "trigger-hole-discovery",
+      "name": "Run Hole Discovery",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        540,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\n  \"run_at\": \"{{$now}}\",\n  \"niche\": \"{{$json[\"niche\"]}}\",\n  \"opportunity_count\": \"{{$json[\"opportunities\"].length}}\",\n  \"persisted_count\": \"{{$json[\"persisted_opportunity_ids\"].length}}\",\n  \"warnings\": \"{{$json[\"warnings\"]}}\"\n}"
+      },
+      "id": "format-result",
+      "name": "Format Summary",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        810,
+        260
+      ]
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Run Hole Discovery",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Hole Discovery": {
+      "main": [
+        [
+          {
+            "node": "Format Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {},
+  "versionId": "ai-drill-hole-discovery-v1",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    "ai-drill",
+    "mvp",
+    "ingestion"
+  ]
+}

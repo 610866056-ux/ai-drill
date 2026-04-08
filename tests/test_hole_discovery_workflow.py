@@ -1,0 +1,41 @@
+import unittest
+
+from packages.config.settings import Settings
+from packages.delivery.brief import build_weekly_market_hole_brief
+from packages.graph import hole_discovery
+
+
+@unittest.skipIf(hole_discovery.StateGraph is None, "langgraph is not installed")
+class HoleDiscoveryWorkflowTests(unittest.TestCase):
+    def test_run_hole_discovery_generates_ranked_opportunities(self):
+        settings = Settings()
+        result = hole_discovery.run_hole_discovery_workflow(
+            settings=settings,
+            niche="local business customer-review intelligence",
+            max_signals=5,
+            skip_persist=True,
+        )
+
+        self.assertGreater(len(result["opportunities"]), 0)
+        self.assertTrue(result["review_packet"]["approval_required"])
+        self.assertIn("Weekly Market-Hole Brief", result["generated_brief"])
+        self.assertIn("Persistence skipped by request.", result["warnings"])
+
+    def test_brief_builder_renders_required_sections(self):
+        brief = build_weekly_market_hole_brief(
+            niche="small-team competitor intelligence packs",
+            opportunities=[
+                {
+                    "title": "Pricing and Packaging Confusion Sprint",
+                    "pain_statement": "Buyers cannot map tiers to outcomes",
+                    "total_score": 88.0,
+                }
+            ],
+        )
+        self.assertIn("Top Complaints", brief)
+        self.assertIn("3 Recommended Actions", brief)
+        self.assertIn("Ready-to-Use Execution Asset", brief)
+
+
+if __name__ == "__main__":
+    unittest.main()

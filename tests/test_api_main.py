@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import patch
 
 from apps.api.src import main
+from apps.api.src.main import HoleDiscoveryRequest
 
 
 class ApiMainTests(unittest.TestCase):
@@ -37,6 +38,36 @@ class ApiMainTests(unittest.TestCase):
         self.assertEqual(payload["status"], "degraded")
         self.assertFalse(payload["postgres"]["ok"])
         self.assertTrue(payload["qdrant"]["ok"])
+
+    @patch("apps.api.src.main.run_hole_discovery_workflow")
+    def test_run_hole_discovery_endpoint(self, mock_run):
+        mock_run.return_value = {
+            "niche": "local business customer-review intelligence",
+            "opportunities": [{"title": "x", "total_score": 80.0}],
+            "persisted_opportunity_ids": [1],
+            "review_packet": {"approval_required": True},
+            "generated_brief": "# brief",
+            "warnings": [],
+        }
+
+        payload = main.run_hole_discovery(HoleDiscoveryRequest(skip_persist=True))
+
+        self.assertEqual(payload["niche"], "local business customer-review intelligence")
+        self.assertEqual(len(payload["opportunities"]), 1)
+        self.assertEqual(payload["persisted_opportunity_ids"], [1])
+
+    @patch.object(main.repo, "list_pending_opportunities")
+    def test_list_pending_opportunities(self, mock_list):
+        mock_list.return_value = [{"id": 1, "title": "demo"}]
+        payload = main.list_pending_opportunities(limit=5)
+        self.assertEqual(len(payload["items"]), 1)
+        self.assertEqual(payload["items"][0]["id"], 1)
+
+    @patch.object(main.repo, "approve_opportunity")
+    def test_approve_opportunity(self, mock_approve):
+        mock_approve.return_value = {"id": 1, "status": "approved"}
+        payload = main.approve_opportunity(opportunity_id=1)
+        self.assertEqual(payload["item"]["status"], "approved")
 
 
 if __name__ == "__main__":
