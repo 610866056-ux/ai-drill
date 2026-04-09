@@ -70,7 +70,11 @@ class Settings(BaseModel):
     improvement_max_allowed_score_drop: float = float(os.getenv("IMPROVEMENT_MAX_ALLOWED_SCORE_DROP", "5.0"))
 
     scout_use_live_sources: bool = _as_bool(os.getenv("SCOUT_USE_LIVE_SOURCES"), True)
+    scout_strict_live_mode: bool = _as_bool(os.getenv("SCOUT_STRICT_LIVE_MODE"), False)
     scout_http_timeout_seconds: float = float(os.getenv("SCOUT_HTTP_TIMEOUT_SECONDS", "1.2"))
+    scout_adapter_retries: int = int(os.getenv("SCOUT_ADAPTER_RETRIES", "1"))
+    scout_retry_backoff_seconds: float = float(os.getenv("SCOUT_RETRY_BACKOFF_SECONDS", "0.4"))
+    scout_retry_on_empty: bool = _as_bool(os.getenv("SCOUT_RETRY_ON_EMPTY"), False)
     scout_enable_rss_adapter: bool = _as_bool(os.getenv("SCOUT_ENABLE_RSS_ADAPTER"), True)
     scout_enable_reddit_adapter: bool = _as_bool(os.getenv("SCOUT_ENABLE_REDDIT_ADAPTER"), True)
     scout_enable_hn_api_adapter: bool = _as_bool(os.getenv("SCOUT_ENABLE_HN_API_ADAPTER"), True)
@@ -123,6 +127,9 @@ class Settings(BaseModel):
             "enable_hn_api_adapter": self.scout_enable_hn_api_adapter,
             "reddit_subreddits": self.scout_reddit_subreddits,
             "rss_urls": self.scout_rss_urls,
+            "adapter_retries": self.scout_adapter_retries,
+            "retry_backoff_seconds": self.scout_retry_backoff_seconds,
+            "retry_on_empty": self.scout_retry_on_empty,
         }
 
 

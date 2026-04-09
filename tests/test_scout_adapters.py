@@ -88,6 +88,10 @@ class ScoutLiveCollectionTests(unittest.TestCase):
         self.assertEqual(len(signals), 1)
         self.assertEqual(signals[0]["source"], "fake:api")
         self.assertEqual(signals[0]["source_metadata"]["collection_mode"], "live")
+        report = scout.last_collection_report
+        self.assertEqual(report["adapter_success_count"], 1)
+        self.assertEqual(report["adapter_failure_count"], 0)
+        self.assertEqual(report["collection_mode"], "live")
 
     def test_collect_falls_back_when_adapters_empty(self):
         class EmptyAdapter:
@@ -101,6 +105,78 @@ class ScoutLiveCollectionTests(unittest.TestCase):
         signals = scout.collect(niche="demo niche", max_signals=3)
         self.assertEqual(len(signals), 3)
         self.assertEqual(signals[0]["source_metadata"]["collection_mode"], "fixture_fallback")
+        report = scout.last_collection_report
+        self.assertEqual(report["adapter_empty_count"], 1)
+        self.assertEqual(report["collection_mode"], "fixture_fallback")
+
+    def test_collect_strict_live_mode_disables_fixture_fallback(self):
+        class EmptyAdapter:
+            name = "empty"
+            source_type = "public_api"
+
+            def fetch(self, niche: str, limit: int, timeout_seconds: float):
+                return []
+
+        scout = ScoutAgent(use_live_sources=True, strict_live_mode=True, adapters=[EmptyAdapter()])
+        signals = scout.collect(niche="demo niche", max_signals=3)
+        self.assertEqual(len(signals), 0)
+        report = scout.last_collection_report
+        self.assertEqual(report["collection_mode"], "live_strict_no_data")
+        self.assertFalse(report["fallback_used"])
+
+    def test_collect_reports_adapter_errors(self):
+        class ErrorAdapter:
+            name = "error_adapter"
+            source_type = "public_api"
+
+            def fetch(self, niche: str, limit: int, timeout_seconds: float):
+                raise RuntimeError("adapter failed")
+
+        scout = ScoutAgent(use_live_sources=True, adapters=[ErrorAdapter()])
+        signals = scout.collect(niche="demo niche", max_signals=3)
+        self.assertEqual(len(signals), 3)
+        report = scout.last_collection_report
+        self.assertEqual(report["adapter_failure_count"], 1)
+        self.assertEqual(report["adapter_diagnostics"][0]["status"], "error")
+        self.assertIn("adapter failed", report["adapter_diagnostics"][0]["error"])
+
+    def test_collect_retries_and_recovers_after_transient_error(self):
+        class FlakyAdapter:
+            name = "flaky_adapter"
+            source_type = "public_api"
+
+            def __init__(self):
+                self.calls = 0
+
+            def fetch(self, niche: str, limit: int, timeout_seconds: float):
+                self.calls += 1
+                if self.calls == 1:
+                    raise RuntimeError("temporary issue")
+                return [
+                    {
+                        "external_id": "flaky-1",
+                        "source": "flaky:api",
+                        "source_url": "https://example.com/api",
+                        "source_type": "public_api",
+                        "title": "Recovered signal",
+                        "text": "Recovered after retry",
+                        "url": "https://example.com/item",
+                    }
+                ]
+
+        adapter = FlakyAdapter()
+        scout = ScoutAgent(
+            use_live_sources=True,
+            timeout_seconds=0.5,
+            adapter_config={"adapter_retries": 1, "retry_backoff_seconds": 0.0},
+            adapters=[adapter],
+        )
+        signals = scout.collect(niche="demo niche", max_signals=3)
+        self.assertEqual(len(signals), 1)
+        report = scout.last_collection_report
+        self.assertEqual(report["adapter_success_count"], 1)
+        self.assertEqual(report["adapter_diagnostics"][0]["attempts"], 2)
+        self.assertIn("temporary issue", " ".join(report["adapter_diagnostics"][0]["errors"]))
 
 
 if __name__ == "__main__":

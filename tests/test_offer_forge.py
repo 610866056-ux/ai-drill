@@ -106,7 +106,7 @@ class OfferForgeWorkflowTests(unittest.TestCase):
         mock_repo_cls.return_value = repo
 
         result = offer_forge.run_offer_forge_workflow(
-            settings=Settings(),
+            settings=Settings(enable_model_routing=False),
             opportunity_id=1,
             channel="email",
             skip_persist=True,
@@ -115,6 +115,7 @@ class OfferForgeWorkflowTests(unittest.TestCase):
         self.assertEqual(result["opportunity"]["id"], 1)
         self.assertIn("offer_name", result["offer_draft"])
         self.assertEqual(result["outreach_asset"]["channel"], "email")
+        self.assertIn("score", result["offer_eval"])
         self.assertIn("Offer forge persistence skipped by request.", result["warnings"])
         repo.save_offer_forge_assets.assert_not_called()
 
@@ -125,7 +126,7 @@ class OfferForgeWorkflowTests(unittest.TestCase):
         mock_repo_cls.return_value = repo
 
         result = offer_forge.run_offer_forge_workflow(
-            settings=Settings(),
+            settings=Settings(enable_model_routing=False),
             opportunity_id=None,
             channel="email",
             skip_persist=True,

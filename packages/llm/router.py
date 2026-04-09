@@ -18,11 +18,16 @@ class LiteLLMRouter:
         max_tokens: int = 500,
         temperature: float = 0.2,
     ) -> dict[str, Any]:
+        resolved_model = self.settings.litellm_model
+        if "/" not in resolved_model and self.settings.litellm_api_base:
+            # OpenAI-compatible gateways (including many DeepSeek setups) require provider prefix.
+            resolved_model = f"openai/{resolved_model}"
+
         if not self.enabled:
             return {
                 "ok": False,
                 "reason": "model_routing_disabled_or_missing_key",
-                "model": self.settings.litellm_model,
+                "model": resolved_model,
                 "text": "",
             }
 
@@ -32,12 +37,12 @@ class LiteLLMRouter:
             return {
                 "ok": False,
                 "reason": f"litellm_import_error: {exc}",
-                "model": self.settings.litellm_model,
+                "model": resolved_model,
                 "text": "",
             }
 
         kwargs = {
-            "model": self.settings.litellm_model,
+            "model": resolved_model,
             "messages": [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt},
@@ -55,13 +60,13 @@ class LiteLLMRouter:
             return {
                 "ok": True,
                 "reason": "success",
-                "model": self.settings.litellm_model,
+                "model": resolved_model,
                 "text": text or "",
             }
         except Exception as exc:  # pragma: no cover
             return {
                 "ok": False,
                 "reason": f"completion_error: {exc}",
-                "model": self.settings.litellm_model,
+                "model": resolved_model,
                 "text": "",
             }

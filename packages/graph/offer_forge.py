@@ -3,6 +3,7 @@ from typing import Any, TypedDict
 from packages.agents import OfferArchitectAgent, OutreachAgent
 from packages.config.settings import Settings
 from packages.db.repository import DatabaseUnavailableError, OpportunityRepository
+from packages.evals import ModelEvaluator
 from packages.llm.router import LiteLLMRouter
 from packages.observability.langfuse_tracing import WorkflowTracer, build_workflow_tracer
 from packages.ops.notifications import notify_event
@@ -22,8 +23,10 @@ class OfferForgeState(TypedDict, total=False):
     opportunity: dict[str, Any]
     offer_draft: dict[str, Any]
     outreach_asset: dict[str, Any]
+    offer_eval: dict[str, Any]
     persisted_offer_id: int | None
     persisted_campaign_id: int | None
+    persisted_eval_result_id: int | None
     review_packet: dict[str, Any]
     warnings: list[str]
     tracer: WorkflowTracer
@@ -70,8 +73,10 @@ def run_offer_forge_workflow(
                 "opportunity_id": final_state.get("opportunity", {}).get("id"),
                 "offer_name": final_state.get("offer_draft", {}).get("offer_name"),
                 "channel": final_state.get("outreach_asset", {}).get("channel"),
+                "offer_eval_score": final_state.get("offer_eval", {}).get("score"),
                 "persisted_offer_id": final_state.get("persisted_offer_id"),
                 "persisted_campaign_id": final_state.get("persisted_campaign_id"),
+                "persisted_eval_result_id": final_state.get("persisted_eval_result_id"),
                 "warnings": warnings,
             },
         )
@@ -83,6 +88,7 @@ def run_offer_forge_workflow(
             "opportunity_id": final_state.get("opportunity", {}).get("id"),
             "persisted_offer_id": final_state.get("persisted_offer_id"),
             "persisted_campaign_id": final_state.get("persisted_campaign_id"),
+            "persisted_eval_result_id": final_state.get("persisted_eval_result_id"),
             "warnings": warnings,
             "notification": notification,
         }
@@ -91,8 +97,10 @@ def run_offer_forge_workflow(
         "opportunity": final_state.get("opportunity", {}),
         "offer_draft": final_state.get("offer_draft", {}),
         "outreach_asset": final_state.get("outreach_asset", {}),
+        "offer_eval": final_state.get("offer_eval", {}),
         "persisted_offer_id": final_state.get("persisted_offer_id"),
         "persisted_campaign_id": final_state.get("persisted_campaign_id"),
+        "persisted_eval_result_id": final_state.get("persisted_eval_result_id"),
         "review_packet": final_state.get("review_packet", {}),
         "warnings": warnings,
         "notification": notification,
@@ -104,6 +112,7 @@ def _build_graph(settings: Settings):
     builder.add_node("load_opportunity", _wrap_traced("load_opportunity", _load_opportunity_node(settings)))
     builder.add_node("generate_offer", _wrap_traced("generate_offer", _generate_offer_node(settings)))
     builder.add_node("generate_outreach", _wrap_traced("generate_outreach", _generate_outreach_node(settings)))
+    builder.add_node("evaluate_assets", _wrap_traced("evaluate_assets", _evaluate_assets_node(settings)))
     builder.add_node("persist_assets", _wrap_traced("persist_assets", _persist_assets_node(settings)))
     builder.add_node("prepare_review", _wrap_traced("prepare_review", _prepare_review_node))
 
@@ -114,7 +123,8 @@ def _build_graph(settings: Settings):
         {"generate_offer": "generate_offer", "prepare_review": "prepare_review"},
     )
     builder.add_edge("generate_offer", "generate_outreach")
-    builder.add_edge("generate_outreach", "persist_assets")
+    builder.add_edge("generate_outreach", "evaluate_assets")
+    builder.add_edge("evaluate_assets", "persist_assets")
     builder.add_edge("persist_assets", "prepare_review")
     builder.add_edge("prepare_review", END)
     return builder.compile()
@@ -189,6 +199,21 @@ def _generate_outreach_node(settings: Settings):
     return _inner
 
 
+def _evaluate_assets_node(settings: Settings):
+    router = LiteLLMRouter(settings) if settings.enable_model_routing else None
+    evaluator = ModelEvaluator(router=router)
+
+    def _inner(state: OfferForgeState) -> dict[str, Any]:
+        offer_eval = evaluator.evaluate_offer_forge(
+            opportunity=state.get("opportunity", {}),
+            offer_draft=state.get("offer_draft", {}),
+            outreach_asset=state.get("outreach_asset", {}),
+        )
+        return {"offer_eval": offer_eval}
+
+    return _inner
+
+
 def _persist_assets_node(settings: Settings):
     repo = OpportunityRepository(settings)
 
@@ -196,12 +221,22 @@ def _persist_assets_node(settings: Settings):
         warnings = list(state.get("warnings", []))
         if state.get("skip_persist", False):
             warnings.append("Offer forge persistence skipped by request.")
-            return {"warnings": warnings, "persisted_offer_id": None, "persisted_campaign_id": None}
+            return {
+                "warnings": warnings,
+                "persisted_offer_id": None,
+                "persisted_campaign_id": None,
+                "persisted_eval_result_id": None,
+            }
 
         opportunity = state.get("opportunity", {})
         if not opportunity.get("id"):
             warnings.append("Offer forge persistence skipped: missing approved opportunity.")
-            return {"warnings": warnings, "persisted_offer_id": None, "persisted_campaign_id": None}
+            return {
+                "warnings": warnings,
+                "persisted_offer_id": None,
+                "persisted_campaign_id": None,
+                "persisted_eval_result_id": None,
+            }
 
         try:
             saved = repo.save_offer_forge_assets(
@@ -209,14 +244,38 @@ def _persist_assets_node(settings: Settings):
                 offer_draft=state.get("offer_draft", {}),
                 outreach_asset=state.get("outreach_asset", {}),
             )
+            offer_eval = state.get("offer_eval", {})
+            persisted_eval_result_id = None
+            if offer_eval:
+                eval_saved = repo.save_eval_result(
+                    workflow_name="offer_forge_workflow",
+                    prompt_version_id=None,
+                    score=float(offer_eval.get("score", 0.0)),
+                    notes=str(offer_eval.get("notes", "")),
+                    metadata={
+                        "opportunity_id": opportunity.get("id"),
+                        "offer_id": saved.get("offer_id"),
+                        "campaign_id": saved.get("campaign_id"),
+                        "channel": state.get("outreach_asset", {}).get("channel"),
+                        "eval_source": offer_eval.get("source", "unknown"),
+                        "eval_gates": offer_eval.get("gates", {}),
+                    },
+                )
+                persisted_eval_result_id = eval_saved["eval_result_id"]
             return {
                 "warnings": warnings,
                 "persisted_offer_id": saved["offer_id"],
                 "persisted_campaign_id": saved["campaign_id"],
+                "persisted_eval_result_id": persisted_eval_result_id,
             }
         except DatabaseUnavailableError as exc:
             warnings.append(f"Offer forge persistence skipped: {exc}")
-            return {"warnings": warnings, "persisted_offer_id": None, "persisted_campaign_id": None}
+            return {
+                "warnings": warnings,
+                "persisted_offer_id": None,
+                "persisted_campaign_id": None,
+                "persisted_eval_result_id": None,
+            }
 
     return _inner
 
@@ -247,6 +306,8 @@ def _prepare_review_node(state: OfferForgeState) -> dict[str, Any]:
             "icp": offer.get("icp"),
             "narrow_use_case": offer.get("narrow_use_case"),
             "cta": offer.get("cta"),
+            "eval_score": state.get("offer_eval", {}).get("score"),
+            "eval_source": state.get("offer_eval", {}).get("source"),
         },
         "outreach_summary": {
             "channel": outreach.get("channel"),

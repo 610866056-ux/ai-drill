@@ -14,11 +14,13 @@ def collect_market_signals(
     max_signals: int,
     seed_signals: list[dict[str, Any]] | None = None,
     use_live_sources: bool = True,
+    strict_live_mode: bool = False,
     timeout_seconds: float = 1.2,
     adapter_config: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     scout = ScoutAgent(
         use_live_sources=use_live_sources,
+        strict_live_mode=strict_live_mode,
         timeout_seconds=timeout_seconds,
         adapter_config=adapter_config,
     )
@@ -43,11 +45,13 @@ def build_judge_with_weights(weights: dict[str, float]) -> OpportunityJudgeAgent
 
 def build_scout_agent(
     use_live_sources: bool,
+    strict_live_mode: bool,
     timeout_seconds: float,
     adapter_config: dict[str, Any],
 ) -> ScoutAgent:
     return ScoutAgent(
         use_live_sources=use_live_sources,
+        strict_live_mode=strict_live_mode,
         timeout_seconds=timeout_seconds,
         adapter_config=adapter_config,
     )

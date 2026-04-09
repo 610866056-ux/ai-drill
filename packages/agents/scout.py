@@ -2,6 +2,7 @@ from collections import Counter
 from datetime import UTC, datetime
 from hashlib import sha1
 import threading
+import time
 from typing import Any
 
 from packages.agents.models import MarketSignal
@@ -84,14 +85,20 @@ class ScoutAgent:
     def __init__(
         self,
         use_live_sources: bool = True,
+        strict_live_mode: bool = False,
         timeout_seconds: float = 1.2,
         adapter_config: dict[str, Any] | None = None,
         adapters: list[BaseScoutAdapter] | None = None,
     ):
         self.use_live_sources = use_live_sources
+        self.strict_live_mode = strict_live_mode
         self.timeout_seconds = timeout_seconds
         self.adapter_config = adapter_config or {}
+        self.adapter_retries = max(0, int(self.adapter_config.get("adapter_retries", 0)))
+        self.retry_backoff_seconds = max(0.0, float(self.adapter_config.get("retry_backoff_seconds", 0.0)))
+        self.retry_on_empty = bool(self.adapter_config.get("retry_on_empty", False))
         self.adapters = adapters if adapters is not None else self._build_default_adapters()
+        self._last_collection_report: dict[str, Any] = {}
 
     def collect(
         self,
@@ -102,11 +109,15 @@ class ScoutAgent:
         if seed_signals:
             raw_signals = seed_signals
             collection_mode = "seed"
+            adapter_diagnostics: list[dict[str, Any]] = []
         else:
-            raw_signals = self._collect_from_adapters(niche=niche, max_signals=max_signals)
+            raw_signals, adapter_diagnostics = self._collect_from_adapters(niche=niche, max_signals=max_signals)
             if not raw_signals:
-                raw_signals = _SCOUT_LIBRARY
-                collection_mode = "fixture_fallback"
+                if self.strict_live_mode and self.use_live_sources:
+                    collection_mode = "live_strict_no_data"
+                else:
+                    raw_signals = _SCOUT_LIBRARY
+                    collection_mode = "fixture_fallback"
             else:
                 collection_mode = "live"
 
@@ -140,7 +151,30 @@ class ScoutAgent:
             except Exception:
                 continue
 
+        success_count = sum(1 for item in adapter_diagnostics if item.get("status") == "success")
+        failure_count = sum(1 for item in adapter_diagnostics if item.get("status") in {"error", "timeout"})
+        empty_count = sum(1 for item in adapter_diagnostics if item.get("status") == "empty")
+        self._last_collection_report = {
+            "collection_mode": collection_mode,
+            "strict_live_mode": self.strict_live_mode,
+            "live_sources_enabled": self.use_live_sources,
+            "adapter_retries": self.adapter_retries,
+            "retry_backoff_seconds": self.retry_backoff_seconds,
+            "retry_on_empty": self.retry_on_empty,
+            "adapter_diagnostics": adapter_diagnostics,
+            "adapter_success_count": success_count,
+            "adapter_failure_count": failure_count,
+            "adapter_empty_count": empty_count,
+            "adapter_count": len(adapter_diagnostics),
+            "live_raw_signal_count": len(raw_signals) if collection_mode == "live" else 0,
+            "fallback_used": collection_mode == "fixture_fallback",
+        }
+
         return signals
+
+    @property
+    def last_collection_report(self) -> dict[str, Any]:
+        return dict(self._last_collection_report)
 
     def source_breakdown(self, signals: list[dict[str, Any]]) -> dict[str, int]:
         counts = Counter(signal.get("source_type", "unknown") for signal in signals)
@@ -162,28 +196,100 @@ class ScoutAgent:
             adapters.append(HackerNewsApiAdapter())
         return adapters
 
-    def _collect_from_adapters(self, niche: str, max_signals: int) -> list[dict[str, Any]]:
+    def _collect_from_adapters(self, niche: str, max_signals: int) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         if not self.use_live_sources:
-            return []
+            return [], []
         if not self.adapters:
-            return []
+            return [], []
 
         per_adapter = max(2, max_signals // max(1, len(self.adapters)))
         collected: list[dict[str, Any]] = []
+        diagnostics: list[dict[str, Any]] = []
         for adapter in self.adapters:
             try:
-                items = self._run_adapter_with_timeout(
+                items, error, attempts, timeout_count, error_messages = self._fetch_with_retries(
                     adapter=adapter,
                     niche=niche,
                     limit=per_adapter,
-                    timeout_seconds=self.timeout_seconds,
+                )
+                status = "success" if items else ("empty" if error is None else "error")
+                if error == "timeout":
+                    status = "timeout"
+                diagnostics.append(
+                    {
+                        "adapter": adapter.name,
+                        "source_type": adapter.source_type,
+                        "status": status,
+                        "item_count": len(items),
+                        "error": error,
+                        "attempts": attempts,
+                        "timeouts": timeout_count,
+                        "errors": error_messages,
+                    }
                 )
                 collected.extend(items)
             except Exception:
+                diagnostics.append(
+                    {
+                        "adapter": adapter.name,
+                        "source_type": adapter.source_type,
+                        "status": "error",
+                        "item_count": 0,
+                        "error": "unexpected error while collecting adapter output",
+                        "attempts": 1,
+                        "timeouts": 0,
+                        "errors": ["unexpected error while collecting adapter output"],
+                    }
+                )
                 continue
             if len(collected) >= max_signals:
                 break
-        return collected[:max_signals]
+        return collected[:max_signals], diagnostics
+
+    def _fetch_with_retries(
+        self,
+        adapter: BaseScoutAdapter,
+        niche: str,
+        limit: int,
+    ) -> tuple[list[dict[str, Any]], str | None, int, int, list[str]]:
+        max_attempts = max(1, self.adapter_retries + 1)
+        timeout_count = 0
+        error_messages: list[str] = []
+        last_error: str | None = None
+        final_items: list[dict[str, Any]] = []
+        attempts_made = 0
+
+        for attempt in range(1, max_attempts + 1):
+            attempts_made = attempt
+            effective_timeout = max(0.8, self.timeout_seconds * (1.0 + (attempt - 1) * 0.35))
+            items, error = self._run_adapter_with_timeout(
+                adapter=adapter,
+                niche=niche,
+                limit=limit,
+                timeout_seconds=effective_timeout,
+            )
+            if items:
+                return items, None, attempt, timeout_count, error_messages
+
+            if error:
+                last_error = error
+                error_messages.append(error)
+                if error == "timeout":
+                    timeout_count += 1
+            else:
+                last_error = None
+
+            should_retry = bool(error) or self.retry_on_empty
+            if attempt < max_attempts and should_retry and self.retry_backoff_seconds > 0:
+                time.sleep(self.retry_backoff_seconds)
+
+            if attempt < max_attempts and should_retry:
+                continue
+
+            final_items = items
+            break
+
+        return final_items, last_error, attempts_made, timeout_count, error_messages
 
     def _run_adapter_with_timeout(
         self,
@@ -191,8 +297,8 @@ class ScoutAgent:
         niche: str,
         limit: int,
         timeout_seconds: float,
-    ) -> list[dict[str, Any]]:
-        output: dict[str, list[dict[str, Any]]] = {"items": []}
+    ) -> tuple[list[dict[str, Any]], str | None]:
+        output: dict[str, Any] = {"items": [], "error": None}
 
         def _target() -> None:
             try:
@@ -201,16 +307,17 @@ class ScoutAgent:
                     limit=limit,
                     timeout_seconds=timeout_seconds,
                 )
-            except Exception:
+            except Exception as exc:
                 output["items"] = []
+                output["error"] = f"{type(exc).__name__}: {exc}"
 
         # Hard timeout guard to prevent slow network calls from blocking the whole workflow.
         thread = threading.Thread(target=_target, daemon=True)
         thread.start()
         thread.join(max(0.8, timeout_seconds * 2.0))
         if thread.is_alive():
-            return []
-        return output["items"]
+            return [], "timeout"
+        return output["items"], output["error"]
 
     def _dedupe_raw_signals(self, raw_signals: list[dict[str, Any]]) -> list[dict[str, Any]]:
         seen: set[str] = set()

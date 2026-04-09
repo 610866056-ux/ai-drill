@@ -4,6 +4,7 @@ from typing import Any, TypedDict
 from packages.agents import DeliveryAgent, LearningAgent
 from packages.config.settings import Settings
 from packages.db.repository import DatabaseUnavailableError, OpportunityRepository
+from packages.evals import ModelEvaluator
 from packages.llm.router import LiteLLMRouter
 from packages.observability.langfuse_tracing import WorkflowTracer, build_workflow_tracer
 from packages.ops.notifications import notify_event
@@ -25,8 +26,10 @@ class FulfillmentAssemblyState(TypedDict, total=False):
     task_graph: list[dict[str, Any]]
     retrieved_assets: dict[str, Any]
     delivery_artifact: dict[str, Any]
+    delivery_eval: dict[str, Any]
     learning_asset: dict[str, Any]
     persisted_deliverable_id: int | None
+    persisted_delivery_eval_result_id: int | None
     persisted_prompt_version_id: int | None
     persisted_eval_result_id: int | None
     warnings: list[str]
@@ -76,7 +79,9 @@ def run_fulfillment_assembly_workflow(
                 "order_id": final_state.get("order", {}).get("id"),
                 "client_name": final_state.get("order", {}).get("client_name"),
                 "artifact_type": final_state.get("delivery_artifact", {}).get("artifact_type"),
+                "delivery_eval_score": final_state.get("delivery_eval", {}).get("score"),
                 "persisted_deliverable_id": final_state.get("persisted_deliverable_id"),
+                "persisted_delivery_eval_result_id": final_state.get("persisted_delivery_eval_result_id"),
                 "persisted_prompt_version_id": final_state.get("persisted_prompt_version_id"),
                 "persisted_eval_result_id": final_state.get("persisted_eval_result_id"),
                 "warnings": warnings,
@@ -89,6 +94,7 @@ def run_fulfillment_assembly_workflow(
         {
             "order_id": final_state.get("order", {}).get("id"),
             "persisted_deliverable_id": final_state.get("persisted_deliverable_id"),
+            "persisted_delivery_eval_result_id": final_state.get("persisted_delivery_eval_result_id"),
             "persisted_prompt_version_id": final_state.get("persisted_prompt_version_id"),
             "persisted_eval_result_id": final_state.get("persisted_eval_result_id"),
             "warnings": warnings,
@@ -101,8 +107,10 @@ def run_fulfillment_assembly_workflow(
         "intake_summary": final_state.get("intake_summary", {}),
         "task_graph": final_state.get("task_graph", []),
         "delivery_artifact": final_state.get("delivery_artifact", {}),
+        "delivery_eval": final_state.get("delivery_eval", {}),
         "learning_asset": final_state.get("learning_asset", {}),
         "persisted_deliverable_id": final_state.get("persisted_deliverable_id"),
+        "persisted_delivery_eval_result_id": final_state.get("persisted_delivery_eval_result_id"),
         "persisted_prompt_version_id": final_state.get("persisted_prompt_version_id"),
         "persisted_eval_result_id": final_state.get("persisted_eval_result_id"),
         "review_packet": final_state.get("review_packet", {}),
@@ -118,6 +126,7 @@ def _build_graph(settings: Settings):
     builder.add_node("plan_tasks", _wrap_traced("plan_tasks", _plan_tasks_node))
     builder.add_node("retrieve_assets", _wrap_traced("retrieve_assets", _retrieve_assets_node(settings)))
     builder.add_node("draft_delivery", _wrap_traced("draft_delivery", _draft_delivery_node(settings)))
+    builder.add_node("evaluate_delivery", _wrap_traced("evaluate_delivery", _evaluate_delivery_node(settings)))
     builder.add_node("persist_delivery", _wrap_traced("persist_delivery", _persist_delivery_node(settings)))
     builder.add_node("learn", _wrap_traced("learn", _learn_node(settings)))
     builder.add_node("prepare_review", _wrap_traced("prepare_review", _prepare_review_node))
@@ -131,7 +140,8 @@ def _build_graph(settings: Settings):
     builder.add_edge("parse_intake", "plan_tasks")
     builder.add_edge("plan_tasks", "retrieve_assets")
     builder.add_edge("retrieve_assets", "draft_delivery")
-    builder.add_edge("draft_delivery", "persist_delivery")
+    builder.add_edge("draft_delivery", "evaluate_delivery")
+    builder.add_edge("evaluate_delivery", "persist_delivery")
     builder.add_edge("persist_delivery", "learn")
     builder.add_edge("learn", "prepare_review")
     builder.add_edge("prepare_review", END)
@@ -307,6 +317,21 @@ def _draft_delivery_node(settings: Settings):
     return _inner
 
 
+def _evaluate_delivery_node(settings: Settings):
+    router = LiteLLMRouter(settings) if settings.model_route_delivery else None
+    evaluator = ModelEvaluator(router=router)
+
+    def _inner(state: FulfillmentAssemblyState) -> dict[str, Any]:
+        delivery_eval = evaluator.evaluate_delivery(
+            order=state.get("order", {}),
+            intake_summary=state.get("intake_summary", {}),
+            delivery_artifact=state.get("delivery_artifact", {}),
+        )
+        return {"delivery_eval": delivery_eval}
+
+    return _inner
+
+
 def _persist_delivery_node(settings: Settings):
     repo = OpportunityRepository(settings)
 
@@ -315,13 +340,21 @@ def _persist_delivery_node(settings: Settings):
 
         if state.get("skip_persist", False):
             warnings.append("Fulfillment persistence skipped by request.")
-            return {"warnings": warnings, "persisted_deliverable_id": None}
+            return {
+                "warnings": warnings,
+                "persisted_deliverable_id": None,
+                "persisted_delivery_eval_result_id": None,
+            }
 
         order = state.get("order", {})
         artifact = state.get("delivery_artifact", {})
         if not order.get("id") or not artifact.get("content_markdown"):
             warnings.append("Fulfillment persistence skipped: missing order or artifact content.")
-            return {"warnings": warnings, "persisted_deliverable_id": None}
+            return {
+                "warnings": warnings,
+                "persisted_deliverable_id": None,
+                "persisted_delivery_eval_result_id": None,
+            }
 
         try:
             deliverable_id = repo.save_deliverable(
@@ -331,10 +364,35 @@ def _persist_delivery_node(settings: Settings):
                 status="draft",
                 order_status="in_review",
             )
-            return {"warnings": warnings, "persisted_deliverable_id": deliverable_id}
+            persisted_delivery_eval_result_id = None
+            delivery_eval = state.get("delivery_eval", {})
+            if delivery_eval:
+                eval_saved = repo.save_eval_result(
+                    workflow_name="fulfillment_assembly_workflow",
+                    prompt_version_id=None,
+                    score=float(delivery_eval.get("score", 0.0)),
+                    notes=str(delivery_eval.get("notes", "")),
+                    metadata={
+                        "order_id": order.get("id"),
+                        "deliverable_id": deliverable_id,
+                        "artifact_type": artifact.get("artifact_type"),
+                        "eval_source": delivery_eval.get("source", "unknown"),
+                        "eval_gates": delivery_eval.get("gates", {}),
+                    },
+                )
+                persisted_delivery_eval_result_id = eval_saved["eval_result_id"]
+            return {
+                "warnings": warnings,
+                "persisted_deliverable_id": deliverable_id,
+                "persisted_delivery_eval_result_id": persisted_delivery_eval_result_id,
+            }
         except DatabaseUnavailableError as exc:
             warnings.append(f"Fulfillment persistence skipped: {exc}")
-            return {"warnings": warnings, "persisted_deliverable_id": None}
+            return {
+                "warnings": warnings,
+                "persisted_deliverable_id": None,
+                "persisted_delivery_eval_result_id": None,
+            }
 
     return _inner
 
@@ -364,6 +422,13 @@ def _learn_node(settings: Settings):
             prompt_key=settings.learning_prompt_key,
             deliverable_id=state.get("persisted_deliverable_id"),
         )
+        delivery_eval = state.get("delivery_eval", {})
+        if delivery_eval:
+            learning["eval_score"] = float(delivery_eval.get("score", learning.get("eval_score", 0)))
+            learning["eval_notes"] = (
+                f"{learning.get('eval_notes', '')} | delivery_eval_source={delivery_eval.get('source', 'unknown')} "
+                f"delivery_eval_notes={delivery_eval.get('notes', '')}"
+            ).strip()
 
         if state.get("skip_persist", False):
             warnings.append("Learning persistence skipped by request.")
@@ -435,6 +500,8 @@ def _prepare_review_node(state: FulfillmentAssemblyState) -> dict[str, Any]:
                 "title": artifact.get("title"),
                 "confidence": artifact.get("confidence"),
                 "checklist_items": len(artifact.get("checklist", [])),
+                "eval_score": state.get("delivery_eval", {}).get("score"),
+                "eval_source": state.get("delivery_eval", {}).get("source"),
             },
             "learning_summary": {
                 "prompt_key": learning.get("prompt_key"),

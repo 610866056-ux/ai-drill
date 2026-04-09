@@ -25,6 +25,26 @@ class HoleDiscoveryWorkflowTests(unittest.TestCase):
         self.assertIn("Weekly Market-Hole Brief", result["generated_brief"])
         self.assertIn("Persistence skipped by request.", result["warnings"])
 
+    def test_run_hole_discovery_strict_live_mode_without_sources(self):
+        settings = Settings(
+            scout_use_live_sources=True,
+            scout_strict_live_mode=True,
+            scout_enable_rss_adapter=False,
+            scout_enable_reddit_adapter=False,
+            scout_enable_hn_api_adapter=False,
+        )
+        result = hole_discovery.run_hole_discovery_workflow(
+            settings=settings,
+            niche="local business customer-review intelligence",
+            max_signals=5,
+            skip_persist=True,
+        )
+
+        self.assertEqual(result["scout_report"]["collection_mode"], "live_strict_no_data")
+        self.assertEqual(result["scout_report"]["signal_count"], 0)
+        self.assertEqual(result["scout_report"]["adapter_failure_count"], 0)
+        self.assertIn("Strict live mode is enabled and no live signals were collected; fallback disabled.", result["warnings"])
+
     def test_brief_builder_renders_required_sections(self):
         brief = build_weekly_market_hole_brief(
             niche="small-team competitor intelligence packs",

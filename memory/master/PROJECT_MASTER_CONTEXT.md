@@ -32,7 +32,7 @@ Sell certainty, not generic AI services.
 - VS Code should open the repo through WSL
 - Python environment strategy is `venv` first
 
-## Status snapshot (2026-04-09)
+## Status snapshot (2026-04-10)
 - Branch: `codex/phase6-hardening-and-ops`
 - Phase target in progress: Blueprint Phase 7 (model-routed core generation + auto rollback guardrails)
 - API and CLI are runnable
@@ -117,6 +117,30 @@ Sell certainty, not generic AI services.
 - API/CLI support `auto_rollback` control for improvement loop runs
 - Phase 7 tests added and passing
 
+### Phase 10.5 - Phase 7.5 (completed in feature branch)
+- model-backed evaluator added for Offer Forge and Fulfillment outputs
+- evaluator writes workflow quality signals to `eval_results`
+- improvement loop now receives richer eval signal distribution beyond learning-only writes
+- one-command pipeline script added to avoid manual ID chaining mistakes
+
+### Phase 10.6 - Discovery hardening (completed in feature branch)
+- strict live mode added (`SCOUT_STRICT_LIVE_MODE`) to disable fixture fallback when live data is mandatory
+- discovery report now includes adapter diagnostics (`success/empty/error/timeout`) with per-adapter failure reasons
+- discovery report now includes adapter success/failure/empty counters for faster triage
+- CLI and pipeline gained `--strict-live` and `--allow-fallback` runtime overrides
+- tests expanded for strict-live behavior and adapter error diagnostics
+
+### Phase 10.7 - Discovery connectivity tooling (completed in feature branch)
+- scout adapter retry controls added (`SCOUT_ADAPTER_RETRIES`, `SCOUT_RETRY_BACKOFF_SECONDS`, `SCOUT_RETRY_ON_EMPTY`)
+- adapter diagnostics now include attempts, timeout count, and captured error list
+- new CLI command `probe-scout` added for quick live-source connectivity checks without full pipeline run
+- probe output now includes actionable recommendations based on timeout/error/empty patterns
+
+### Phase 10.8 - Operator docs and architecture docs (completed in feature branch)
+- added deployment/runtime architecture reference in `docs/DEPLOYMENT_ARCHITECTURE.md`
+- added daily operating and troubleshooting guide in `docs/OPERATOR_5MIN_RUNBOOK.md`
+- linked operator docs from repository `README.md`
+
 ## Current capabilities
 - discover and rank opportunities from public-signal-like inputs
 - generate offers and outreach assets from approved opportunities
@@ -124,7 +148,11 @@ Sell certainty, not generic AI services.
 - monitor pipeline and KPI snapshots
 - run improvement loop with recommendation + optional prompt promotion writeback
 - optionally use model routing for core generation and improvement summary when enabled
+- score offer and fulfillment outputs with heuristic/model evaluators and persist scores
 - detect degraded active prompts and auto-rollback when policy thresholds are exceeded
+- inspect discovery adapter-level health directly from workflow output without reading logs
+- quickly probe scout source connectivity and retry behavior before running full workflows
+- onboard new operators faster with architecture and daily runbook docs
 
 ## Open gaps against full blueprint
 - model-routed generation is enhancement-oriented; no strict structured eval harness for every agent yet
@@ -159,3 +187,7 @@ Blueprint Phase 8: deeper retrieval integration (Qdrant-backed context memory) +
 - `memory/changelog/2026-04-09_PHASE5_OPS_AUTOMATION_UPDATE.md`
 - `memory/changelog/2026-04-09_PHASE6_IMPROVEMENT_LOOP_UPDATE.md`
 - `memory/changelog/2026-04-09_PHASE7_MODEL_ROUTED_UPDATE.md`
+- `memory/changelog/2026-04-09_PHASE75_MODEL_EVAL_AND_PIPELINE_UPDATE.md`
+- `memory/changelog/2026-04-10_DISCOVERY_STRICT_LIVE_DIAGNOSTICS_UPDATE.md`
+- `memory/changelog/2026-04-10_DISCOVERY_CONNECTIVITY_TOOLING_UPDATE.md`
+- `memory/changelog/2026-04-10_OPERATOR_DOCS_AND_ARCHITECTURE_UPDATE.md`

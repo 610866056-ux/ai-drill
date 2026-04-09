@@ -1,4 +1,4 @@
-.PHONY: run install freeze test init-db run-discovery review approved run-offer-forge orders create-order run-fulfillment dashboard notify-test run-improvement run-improvement-auto rollback-prompt promotion-events
+.PHONY: run install freeze test init-db run-discovery review approved run-offer-forge orders create-order run-fulfillment dashboard notify-test run-improvement run-improvement-auto rollback-prompt promotion-events run-pipeline
 
 run:
 	uvicorn apps.api.src.main:app --reload
@@ -48,6 +48,9 @@ rollback-prompt:
 
 promotion-events:
 	python -m apps.worker.src.operator_cli promotion-events --limit 20
+
+run-pipeline:
+	python pipeline/run_mvp_pipeline.py --client-name "Demo Client" --auto-rollback
 
 test:
 	python -m unittest discover -s tests -v

@@ -1,12 +1,17 @@
 from typing import Any
 
 import psycopg
+from psycopg.types.json import Jsonb
 
 from packages.config.settings import Settings
 
 
 class DatabaseUnavailableError(RuntimeError):
     pass
+
+
+def _to_jsonb(value: Any) -> Jsonb:
+    return Jsonb(value)
 
 
 class OpportunityRepository:
@@ -47,7 +52,7 @@ class OpportunityRepository:
                                 source_name,
                                 source_url,
                                 signal.get("source_type", "public_web"),
-                                signal.get("source_metadata", {}),
+                                _to_jsonb(signal.get("source_metadata", {})),
                             ),
                         )
                         source_id = int(cur.fetchone()[0])
@@ -64,7 +69,7 @@ class OpportunityRepository:
                             signal.get("title", ""),
                             signal.get("text", ""),
                             signal.get("url", ""),
-                            {"niche": niche},
+                            _to_jsonb({"niche": niche}),
                         ),
                     )
 
@@ -90,7 +95,7 @@ class OpportunityRepository:
                             cluster.get("label", cluster_key),
                             cluster.get("pain_summary", ""),
                             cluster.get("signal_count", 0),
-                            cluster.get("evidence", []),
+                            _to_jsonb(cluster.get("evidence", [])),
                         ),
                     )
                     cluster_id_by_key[cluster_key] = int(cur.fetchone()[0])
@@ -113,7 +118,7 @@ class OpportunityRepository:
                             opportunity["pain_statement"],
                             opportunity["promise"],
                             opportunity["total_score"],
-                            opportunity["score_components"],
+                            _to_jsonb(opportunity["score_components"]),
                             "pending_review",
                         ),
                     )
@@ -201,7 +206,7 @@ class OpportunityRepository:
                     (
                         opportunity_id,
                         offer_draft.get("offer_name", "Offer Draft"),
-                        offer_draft.get("pricing_ladder", []),
+                        _to_jsonb(offer_draft.get("pricing_ladder", [])),
                         offer_draft.get("scope", ""),
                         offer_draft.get("exclusions", ""),
                         offer_draft.get("cta", ""),
@@ -220,12 +225,12 @@ class OpportunityRepository:
                         offer_id,
                         outreach_asset.get("channel", "email"),
                         "draft",
-                        {
+                        _to_jsonb({
                             "follow_up_cadence": outreach_asset.get("follow_up_cadence", []),
                             "messages": outreach_asset.get("messages", []),
                             "lead_profile": outreach_asset.get("lead_profile", ""),
                             "personalization_tokens": outreach_asset.get("personalization_tokens", []),
-                        },
+                        }),
                     ),
                 )
                 campaign_id = int(cur.fetchone()[0])
@@ -249,7 +254,7 @@ class OpportunityRepository:
                     VALUES (%s, %s, %s, %s)
                     RETURNING id, offer_id, client_name, status, intake_payload, created_at
                     """,
-                    (offer_id, client_name, status, intake_payload),
+                    (offer_id, client_name, status, _to_jsonb(intake_payload)),
                 )
                 row = cur.fetchone()
             conn.commit()
@@ -390,7 +395,7 @@ class OpportunityRepository:
                     DO UPDATE SET body = EXCLUDED.body, metadata = EXCLUDED.metadata
                     RETURNING id
                     """,
-                    (prompt_key, version, body, metadata),
+                    (prompt_key, version, body, _to_jsonb(metadata)),
                 )
                 prompt_version_id = int(cur.fetchone()[0])
 
@@ -405,7 +410,7 @@ class OpportunityRepository:
                         prompt_version_id,
                         eval_score,
                         eval_notes,
-                        metadata,
+                        _to_jsonb(metadata),
                     ),
                 )
                 eval_result_id = int(cur.fetchone()[0])
@@ -415,6 +420,34 @@ class OpportunityRepository:
             "prompt_version_id": prompt_version_id,
             "eval_result_id": eval_result_id,
         }
+
+    def save_eval_result(
+        self,
+        workflow_name: str,
+        score: float,
+        notes: str,
+        metadata: dict[str, Any],
+        prompt_version_id: int | None = None,
+    ) -> dict[str, int]:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO eval_results (workflow_name, prompt_version_id, score, notes, metadata)
+                    VALUES (%s, %s, %s, %s, %s)
+                    RETURNING id
+                    """,
+                    (
+                        workflow_name,
+                        prompt_version_id,
+                        score,
+                        notes,
+                        _to_jsonb(metadata),
+                    ),
+                )
+                eval_result_id = int(cur.fetchone()[0])
+            conn.commit()
+        return {"eval_result_id": eval_result_id}
 
 
     def get_dashboard_snapshot(self, window_days: int = 7) -> dict[str, dict[str, Any]]:
@@ -663,7 +696,7 @@ class OpportunityRepository:
                         from_prompt_version_id,
                         to_prompt_version_id,
                         reason,
-                        metadata or {},
+                        _to_jsonb(metadata or {}),
                     ),
                 )
                 row = cur.fetchone()
@@ -903,7 +936,7 @@ class OpportunityRepository:
                         current_active_id,
                         target_id,
                         reason,
-                        {"source": "rollback_prompt_promotion"},
+                        _to_jsonb({"source": "rollback_prompt_promotion"}),
                     ),
                 )
 

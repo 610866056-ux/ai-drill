@@ -2,6 +2,10 @@
 
 AI Drill is a one-person, low-ops, agent-powered micro-intelligence system.
 
+## Operator docs
+- `docs/DEPLOYMENT_ARCHITECTURE.md`: runtime/deployment architecture and component topology
+- `docs/OPERATOR_5MIN_RUNBOOK.md`: daily operator workflow and troubleshooting runbook
+
 ## Implemented phases
 - Phase 2/2.5: signal discovery + real-source scout adapters (RSS/Reddit/HN)
 - Phase 3: Offer Forge (Offer Architect + Outreach)
@@ -9,6 +13,7 @@ AI Drill is a one-person, low-ops, agent-powered micro-intelligence system.
 - Phase 5: ops dashboard + webhook notifications + n8n automation templates
 - Phase 6: model-routed improvement loop + guarded prompt promotion + rollback support
 - Phase 7: model-routed core generation (offer/outreach/delivery/learning) + auto-rollback guardrail policy
+- Phase 7.5: model-backed quality evaluator for offer/delivery outputs with eval persistence
 
 ## Architecture map
 - `apps/api/src/main.py`: API entrypoint and workflow endpoints
@@ -17,6 +22,7 @@ AI Drill is a one-person, low-ops, agent-powered micro-intelligence system.
 - `packages/graph/offer_forge.py`: Offer Forge workflow
 - `packages/graph/fulfillment_assembly.py`: Fulfillment Assembly workflow
 - `packages/graph/improvement_loop.py`: Improvement Loop workflow
+- `packages/evals/model_evaluator.py`: model-backed quality evaluator (with heuristic fallback)
 - `packages/llm/router.py`: LiteLLM model router wrapper
 - `packages/improvement/prompt_promotion.py`: prompt promotion policy
 - `packages/ops/dashboard.py`: KPI and conversion proxy snapshot
@@ -48,6 +54,8 @@ uvicorn apps.api.src.main:app --reload
 ## CLI commands
 ```bash
 python -m apps.worker.src.operator_cli run-discovery
+python -m apps.worker.src.operator_cli run-discovery --strict-live
+python -m apps.worker.src.operator_cli probe-scout --strict-live --max-signals 30
 python -m apps.worker.src.operator_cli review --limit 10
 python -m apps.worker.src.operator_cli approve --id 1
 python -m apps.worker.src.operator_cli approved --limit 10
@@ -61,6 +69,13 @@ python -m apps.worker.src.operator_cli promotion-events --limit 20
 python -m apps.worker.src.operator_cli rollback-prompt --prompt-key delivery_agent.fulfillment_markdown
 python -m apps.worker.src.operator_cli notify-test --message "hello from ai-drill"
 ```
+
+## End-to-end pipeline
+```bash
+python pipeline/run_mvp_pipeline.py --client-name "Demo Client" --auto-rollback
+```
+
+See `pipeline/README.md` for ID chaining details.
 
 ## API endpoints
 - `GET /health`
@@ -86,6 +101,7 @@ Import JSON workflows in `n8n/workflows/`:
 ## Key env vars
 Copy `.env.example` to `.env` and configure:
 - LLM routing: `OPENAI_API_KEY`, `LITELLM_MODEL`, `LITELLM_API_BASE`, `ENABLE_MODEL_ROUTING`
+- Scout live mode: `SCOUT_USE_LIVE_SOURCES`, `SCOUT_STRICT_LIVE_MODE`, `SCOUT_HTTP_TIMEOUT_SECONDS`, `SCOUT_ADAPTER_RETRIES`, `SCOUT_RETRY_BACKOFF_SECONDS`, `SCOUT_RETRY_ON_EMPTY`, `SCOUT_RSS_URLS`, `SCOUT_REDDIT_SUBREDDITS`, `SCOUT_ENABLE_HN_API_ADAPTER`
 - Agent routing toggles: `MODEL_ROUTE_OFFER_ARCHITECT`, `MODEL_ROUTE_OUTREACH`, `MODEL_ROUTE_DELIVERY`, `MODEL_ROUTE_LEARNING`
 - Improvement policy: `IMPROVEMENT_WINDOW_DAYS`, `IMPROVEMENT_MIN_EVAL_SCORE`, `IMPROVEMENT_MIN_SAMPLES`, `IMPROVEMENT_MIN_SCORE_LIFT`, `IMPROVEMENT_MIN_SAMPLE_COVERAGE`, `IMPROVEMENT_MAX_PROMOTIONS_PER_RUN`, `IMPROVEMENT_AUTO_ROLLBACK_ENABLED`, `IMPROVEMENT_AUTO_ROLLBACK_MIN_SAMPLES`, `IMPROVEMENT_MAX_ALLOWED_SCORE_DROP`
 - Ops notifications: `OPS_WEBHOOK_URL`, `OPS_NOTIFY_DISCOVERY`, `OPS_NOTIFY_OFFER_FORGE`, `OPS_NOTIFY_FULFILLMENT`, `OPS_NOTIFY_IMPROVEMENT`

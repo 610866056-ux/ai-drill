@@ -44,6 +44,7 @@ def run_hole_discovery_workflow(
     niche: str | None = None,
     max_signals: int | None = None,
     seed_signals: list[dict[str, Any]] | None = None,
+    strict_live_mode: bool | None = None,
     skip_persist: bool = False,
 ) -> dict[str, Any]:
     if StateGraph is None:  # pragma: no cover
@@ -54,6 +55,7 @@ def run_hole_discovery_workflow(
     input_payload = {
         "niche": resolved_niche,
         "max_signals": resolved_max_signals,
+        "strict_live_mode": strict_live_mode,
         "skip_persist": skip_persist,
     }
     tracer = build_workflow_tracer(
@@ -62,7 +64,11 @@ def run_hole_discovery_workflow(
         input_payload=input_payload,
     )
 
-    graph = _build_graph(settings=settings, skip_persist=skip_persist)
+    graph = _build_graph(
+        settings=settings,
+        skip_persist=skip_persist,
+        strict_live_mode=strict_live_mode,
+    )
     final_state = graph.invoke(
         {
             "niche": resolved_niche,
@@ -112,9 +118,19 @@ def run_hole_discovery_workflow(
     }
 
 
-def _build_graph(settings: Settings, skip_persist: bool):
+def _build_graph(
+    settings: Settings,
+    skip_persist: bool,
+    strict_live_mode: bool | None,
+):
     builder = StateGraph(HoleDiscoveryState)
-    builder.add_node("collect_signals", _wrap_traced("collect_signals", _collect_signals_node(settings=settings)))
+    builder.add_node(
+        "collect_signals",
+        _wrap_traced(
+            "collect_signals",
+            _collect_signals_node(settings=settings, strict_live_mode=strict_live_mode),
+        ),
+    )
     builder.add_node("dedupe_and_embed", _wrap_traced("dedupe_and_embed", _dedupe_node))
     builder.add_node("cluster_pains", _wrap_traced("cluster_pains", _cluster_node))
     builder.add_node(
@@ -148,30 +164,55 @@ def _wrap_traced(step_name: str, fn):
     return _inner
 
 
-def _collect_signals_node(settings: Settings):
+def _collect_signals_node(settings: Settings, strict_live_mode: bool | None):
+    resolved_strict_live_mode = (
+        settings.scout_strict_live_mode
+        if strict_live_mode is None
+        else strict_live_mode
+    )
     scout = build_scout_agent(
         use_live_sources=settings.scout_use_live_sources,
+        strict_live_mode=resolved_strict_live_mode,
         timeout_seconds=settings.scout_http_timeout_seconds,
         adapter_config=settings.scout_adapter_config,
     )
 
     def _inner(state: HoleDiscoveryState) -> dict[str, Any]:
+        warnings = list(state.get("warnings", []))
         signals = scout.collect(
             niche=state["niche"],
             max_signals=state["max_signals"],
             seed_signals=state.get("seed_signals"),
         )
+        collection_report = scout.last_collection_report
+        collection_mode = collection_report.get("collection_mode")
+        adapter_count = int(collection_report.get("adapter_count", 0))
+        adapter_failures = int(collection_report.get("adapter_failure_count", 0))
+        if settings.scout_use_live_sources and collection_mode == "fixture_fallback":
+            warnings.append("Live adapters returned no data; fixture fallback was used.")
+        if resolved_strict_live_mode and collection_mode == "live_strict_no_data":
+            warnings.append("Strict live mode is enabled and no live signals were collected; fallback disabled.")
+        if settings.scout_use_live_sources and adapter_count > 0 and adapter_failures == adapter_count:
+            warnings.append("All enabled scout adapters failed in this run. Check DNS/network timeout and source accessibility.")
+
         scout_report = {
             "signal_count": len(signals),
             "source_type_breakdown": scout_source_breakdown(signals),
             "live_sources_enabled": settings.scout_use_live_sources,
+            "strict_live_mode": resolved_strict_live_mode,
             "collection_mode": (
-                signals[0].get("source_metadata", {}).get("collection_mode")
-                if signals
-                else "none"
+                collection_mode
+                or (signals[0].get("source_metadata", {}).get("collection_mode") if signals else "none")
             ),
+            "adapter_retries": collection_report.get("adapter_retries", 0),
+            "retry_backoff_seconds": collection_report.get("retry_backoff_seconds", 0.0),
+            "retry_on_empty": collection_report.get("retry_on_empty", False),
+            "adapter_diagnostics": collection_report.get("adapter_diagnostics", []),
+            "adapter_success_count": collection_report.get("adapter_success_count", 0),
+            "adapter_failure_count": collection_report.get("adapter_failure_count", 0),
+            "adapter_empty_count": collection_report.get("adapter_empty_count", 0),
         }
-        return {"raw_signals": signals, "scout_report": scout_report}
+        return {"raw_signals": signals, "scout_report": scout_report, "warnings": warnings}
 
     return _inner
 

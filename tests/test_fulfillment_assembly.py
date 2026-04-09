@@ -128,7 +128,7 @@ class FulfillmentAssemblyWorkflowTests(unittest.TestCase):
         mock_repo_cls.return_value = repo
 
         result = fulfillment_assembly.run_fulfillment_assembly_workflow(
-            settings=Settings(),
+            settings=Settings(enable_model_routing=False),
             order_id=5,
             artifact_type="weekly_market_hole_brief",
             skip_persist=True,
@@ -136,7 +136,8 @@ class FulfillmentAssemblyWorkflowTests(unittest.TestCase):
 
         self.assertEqual(result["order"]["id"], 5)
         self.assertEqual(result["delivery_artifact"]["artifact_type"], "weekly_market_hole_brief")
-        self.assertEqual(result["learning_asset"]["prompt_key"], Settings().learning_prompt_key)
+        self.assertIn("score", result["delivery_eval"])
+        self.assertEqual(result["learning_asset"]["prompt_key"], Settings(enable_model_routing=False).learning_prompt_key)
         self.assertIn("Fulfillment persistence skipped by request.", result["warnings"])
         self.assertIn("Learning persistence skipped by request.", result["warnings"])
         repo.save_deliverable.assert_not_called()
@@ -149,7 +150,7 @@ class FulfillmentAssemblyWorkflowTests(unittest.TestCase):
         mock_repo_cls.return_value = repo
 
         result = fulfillment_assembly.run_fulfillment_assembly_workflow(
-            settings=Settings(),
+            settings=Settings(enable_model_routing=False),
             order_id=None,
             skip_persist=True,
         )

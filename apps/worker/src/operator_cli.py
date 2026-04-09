@@ -2,6 +2,7 @@ import argparse
 import json
 from pathlib import Path
 
+from packages.agents.hole_discovery import build_scout_agent, scout_source_breakdown
 from packages.config.settings import get_settings
 from packages.db.repository import DatabaseUnavailableError, OpportunityRepository
 from packages.db.schema import apply_schema
@@ -13,6 +14,36 @@ from packages.ops.dashboard import build_dashboard_snapshot
 from packages.ops.notifications import notify_event
 
 
+def _build_probe_recommendations(
+    diagnostics: list[dict],
+    signal_count: int,
+    strict_live_mode: bool,
+) -> list[str]:
+    if not diagnostics:
+        return ["No adapters enabled. Enable at least one scout adapter in .env."]
+
+    timeout_count = sum(1 for item in diagnostics if item.get("status") == "timeout")
+    error_count = sum(1 for item in diagnostics if item.get("status") == "error")
+    empty_count = sum(1 for item in diagnostics if item.get("status") == "empty")
+    total = len(diagnostics)
+
+    recommendations: list[str] = []
+    if timeout_count == total:
+        recommendations.append("All adapters timed out. Check WSL DNS/network first, then raise SCOUT_HTTP_TIMEOUT_SECONDS.")
+    elif error_count > 0:
+        recommendations.append("Some adapters returned errors. Inspect adapter_diagnostics.errors for endpoint-specific failures.")
+    elif empty_count == total and signal_count == 0:
+        recommendations.append("Adapters returned empty results. Try broader niche keywords or enable SCOUT_RETRY_ON_EMPTY.")
+
+    if strict_live_mode and signal_count == 0:
+        recommendations.append("Strict live mode is on. Use --allow-fallback if you need continuity while fixing live connectivity.")
+
+    if not recommendations:
+        recommendations.append("Scout connectivity looks healthy.")
+
+    return recommendations
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="AI Drill operator console CLI")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -22,8 +53,16 @@ def main() -> None:
     run_cmd = subparsers.add_parser("run-discovery", help="Run the hole discovery workflow")
     run_cmd.add_argument("--niche", type=str, default=None, help="Override niche for this run")
     run_cmd.add_argument("--max-signals", type=int, default=None, help="Maximum raw signals to ingest")
+    run_cmd.add_argument("--strict-live", action="store_const", const=True, default=None, dest="strict_live_mode")
+    run_cmd.add_argument("--allow-fallback", action="store_const", const=False, dest="strict_live_mode")
     run_cmd.add_argument("--skip-persist", action="store_true", help="Skip database writes")
     run_cmd.add_argument("--seed-file", type=str, default=None, help="Optional JSON file with a list of pre-collected signals")
+
+    probe_cmd = subparsers.add_parser("probe-scout", help="Probe scout live sources and show adapter diagnostics")
+    probe_cmd.add_argument("--niche", type=str, default=None, help="Override niche for this probe")
+    probe_cmd.add_argument("--max-signals", type=int, default=30, help="Maximum raw signals to request")
+    probe_cmd.add_argument("--strict-live", action="store_const", const=True, default=None, dest="strict_live_mode")
+    probe_cmd.add_argument("--allow-fallback", action="store_const", const=False, dest="strict_live_mode")
 
     review_cmd = subparsers.add_parser("review", help="Show pending opportunities for human approval")
     review_cmd.add_argument("--limit", type=int, default=10)
@@ -93,6 +132,7 @@ def main() -> None:
             niche=args.niche,
             max_signals=args.max_signals,
             seed_signals=seed_signals,
+            strict_live_mode=args.strict_live_mode,
             skip_persist=args.skip_persist,
         )
         print(json.dumps({
@@ -104,6 +144,40 @@ def main() -> None:
             "persisted_ids": result["persisted_opportunity_ids"],
             "warnings": result["warnings"],
             "notification": result.get("notification"),
+        }, ensure_ascii=False, indent=2))
+        return
+
+    if args.command == "probe-scout":
+        resolved_niche = args.niche or settings.default_niche
+        resolved_max_signals = max(1, min(args.max_signals, 500))
+        strict_live_mode = settings.scout_strict_live_mode if args.strict_live_mode is None else args.strict_live_mode
+        scout = build_scout_agent(
+            use_live_sources=settings.scout_use_live_sources,
+            strict_live_mode=strict_live_mode,
+            timeout_seconds=settings.scout_http_timeout_seconds,
+            adapter_config=settings.scout_adapter_config,
+        )
+        signals = scout.collect(niche=resolved_niche, max_signals=resolved_max_signals)
+        report = scout.last_collection_report
+        diagnostics = report.get("adapter_diagnostics", [])
+        print(json.dumps({
+            "niche": resolved_niche,
+            "signal_count": len(signals),
+            "source_type_breakdown": scout_source_breakdown(signals),
+            "collection_mode": report.get("collection_mode"),
+            "strict_live_mode": report.get("strict_live_mode"),
+            "adapter_retries": report.get("adapter_retries"),
+            "retry_backoff_seconds": report.get("retry_backoff_seconds"),
+            "adapter_success_count": report.get("adapter_success_count"),
+            "adapter_failure_count": report.get("adapter_failure_count"),
+            "adapter_empty_count": report.get("adapter_empty_count"),
+            "adapter_diagnostics": diagnostics,
+            "recommendations": _build_probe_recommendations(
+                diagnostics=diagnostics,
+                signal_count=len(signals),
+                strict_live_mode=strict_live_mode,
+            ),
+            "sample_titles": [item.get("title") for item in signals[:5]],
         }, ensure_ascii=False, indent=2))
         return
 
@@ -148,8 +222,11 @@ def main() -> None:
             },
             "offer_name": result.get("offer_draft", {}).get("offer_name"),
             "channel": result.get("outreach_asset", {}).get("channel"),
+            "offer_eval_score": result.get("offer_eval", {}).get("score"),
+            "offer_eval_source": result.get("offer_eval", {}).get("source"),
             "persisted_offer_id": result.get("persisted_offer_id"),
             "persisted_campaign_id": result.get("persisted_campaign_id"),
+            "persisted_eval_result_id": result.get("persisted_eval_result_id"),
             "warnings": result.get("warnings", []),
             "notification": result.get("notification"),
         }, ensure_ascii=False, indent=2, default=str))
@@ -202,8 +279,11 @@ def main() -> None:
             },
             "artifact_type": result.get("delivery_artifact", {}).get("artifact_type"),
             "artifact_title": result.get("delivery_artifact", {}).get("title"),
+            "delivery_eval_score": result.get("delivery_eval", {}).get("score"),
+            "delivery_eval_source": result.get("delivery_eval", {}).get("source"),
             "learning_prompt_key": result.get("learning_asset", {}).get("prompt_key"),
             "persisted_deliverable_id": result.get("persisted_deliverable_id"),
+            "persisted_delivery_eval_result_id": result.get("persisted_delivery_eval_result_id"),
             "persisted_prompt_version_id": result.get("persisted_prompt_version_id"),
             "persisted_eval_result_id": result.get("persisted_eval_result_id"),
             "warnings": result.get("warnings", []),
