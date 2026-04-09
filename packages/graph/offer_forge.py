@@ -4,6 +4,7 @@ from packages.agents import OfferArchitectAgent, OutreachAgent
 from packages.config.settings import Settings
 from packages.db.repository import DatabaseUnavailableError, OpportunityRepository
 from packages.observability.langfuse_tracing import WorkflowTracer, build_workflow_tracer
+from packages.ops.notifications import notify_event
 
 try:
     from langgraph.graph import END, START, StateGraph
@@ -58,12 +59,31 @@ def run_offer_forge_workflow(
             "tracer": tracer,
         }
     )
+    warnings = list(final_state.get("warnings", []))
+    notification = None
+    if settings.ops_notify_offer_forge:
+        notification = notify_event(
+            settings=settings,
+            event_type="offer_forge.completed",
+            payload={
+                "opportunity_id": final_state.get("opportunity", {}).get("id"),
+                "offer_name": final_state.get("offer_draft", {}).get("offer_name"),
+                "channel": final_state.get("outreach_asset", {}).get("channel"),
+                "persisted_offer_id": final_state.get("persisted_offer_id"),
+                "persisted_campaign_id": final_state.get("persisted_campaign_id"),
+                "warnings": warnings,
+            },
+        )
+        if not notification.get("sent", False):
+            warnings.append(f"Ops notification not sent: {notification.get('reason', 'unknown')}")
+
     tracer.finish(
         {
             "opportunity_id": final_state.get("opportunity", {}).get("id"),
             "persisted_offer_id": final_state.get("persisted_offer_id"),
             "persisted_campaign_id": final_state.get("persisted_campaign_id"),
-            "warnings": final_state.get("warnings", []),
+            "warnings": warnings,
+            "notification": notification,
         }
     )
     return {
@@ -73,7 +93,8 @@ def run_offer_forge_workflow(
         "persisted_offer_id": final_state.get("persisted_offer_id"),
         "persisted_campaign_id": final_state.get("persisted_campaign_id"),
         "review_packet": final_state.get("review_packet", {}),
-        "warnings": final_state.get("warnings", []),
+        "warnings": warnings,
+        "notification": notification,
     }
 
 

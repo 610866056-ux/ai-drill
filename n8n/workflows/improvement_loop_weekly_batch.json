@@ -1,0 +1,69 @@
+{
+  "name": "AI Drill - Improvement Loop Weekly Batch",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 168
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [260, 260]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8000/workflows/improvement-loop/run",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{
+  "window_days": 14,
+  "skip_persist": false
+}"
+      },
+      "id": "run-improvement-loop",
+      "name": "Run Improvement Loop",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [560, 260]
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{
+  "run_at": "{{$now}}",
+  "window_days": "{{$json["window_days"]}}",
+  "recommendation_count": "{{$json["promotion_recommendations"].length}}",
+  "applied_count": "{{$json["applied_promotions"].length}}",
+  "warnings": "{{$json["warnings"]}}"
+}"
+      },
+      "id": "format-summary",
+      "name": "Format Summary",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [840, 260]
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [[{"node": "Run Improvement Loop", "type": "main", "index": 0}]]
+    },
+    "Run Improvement Loop": {
+      "main": [[{"node": "Format Summary", "type": "main", "index": 0}]]
+    }
+  },
+  "active": false,
+  "settings": {},
+  "versionId": "ai-drill-improvement-loop-v1",
+  "meta": {"templateCredsSetupCompleted": false},
+  "tags": ["ai-drill", "phase6", "improvement"]
+}

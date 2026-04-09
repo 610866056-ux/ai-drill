@@ -1,7 +1,8 @@
 from functools import lru_cache
-from pydantic import BaseModel
-from dotenv import load_dotenv
 import os
+
+from dotenv import load_dotenv
+from pydantic import BaseModel
 
 load_dotenv()
 
@@ -35,11 +36,32 @@ class Settings(BaseModel):
     qdrant_url: str = os.getenv("QDRANT_URL", "http://127.0.0.1:6333")
     qdrant_api_key: str = os.getenv("QDRANT_API_KEY", "")
 
+    openai_api_key: str = os.getenv("OPENAI_API_KEY", "")
+    litellm_model: str = os.getenv("LITELLM_MODEL", "gpt-4o-mini")
+    litellm_api_base: str = os.getenv("LITELLM_API_BASE", "")
+    enable_model_routing: bool = _as_bool(os.getenv("ENABLE_MODEL_ROUTING"), False)
+
     default_niche: str = os.getenv("DEFAULT_NICHE", "local business customer-review intelligence")
     discovery_max_signals: int = int(os.getenv("DISCOVERY_MAX_SIGNALS", "40"))
     offer_forge_default_channel: str = os.getenv("OFFER_FORGE_DEFAULT_CHANNEL", "email")
     fulfillment_default_artifact_type: str = os.getenv("FULFILLMENT_DEFAULT_ARTIFACT_TYPE", "weekly_market_hole_brief")
     learning_prompt_key: str = os.getenv("LEARNING_PROMPT_KEY", "delivery_agent.fulfillment_markdown")
+
+    dashboard_default_window_days: int = int(os.getenv("DASHBOARD_DEFAULT_WINDOW_DAYS", "7"))
+    ops_webhook_url: str = os.getenv("OPS_WEBHOOK_URL", "")
+    ops_notify_timeout_seconds: float = float(os.getenv("OPS_NOTIFY_TIMEOUT_SECONDS", "2.5"))
+    ops_notify_discovery: bool = _as_bool(os.getenv("OPS_NOTIFY_DISCOVERY"), False)
+    ops_notify_offer_forge: bool = _as_bool(os.getenv("OPS_NOTIFY_OFFER_FORGE"), False)
+    ops_notify_fulfillment: bool = _as_bool(os.getenv("OPS_NOTIFY_FULFILLMENT"), False)
+    ops_notify_improvement: bool = _as_bool(os.getenv("OPS_NOTIFY_IMPROVEMENT"), False)
+
+    improvement_window_days: int = int(os.getenv("IMPROVEMENT_WINDOW_DAYS", "14"))
+    improvement_min_eval_score: float = float(os.getenv("IMPROVEMENT_MIN_EVAL_SCORE", "80"))
+    improvement_min_samples: int = int(os.getenv("IMPROVEMENT_MIN_SAMPLES", "2"))
+    improvement_min_score_lift: float = float(os.getenv("IMPROVEMENT_MIN_SCORE_LIFT", "1.0"))
+    improvement_min_sample_coverage: float = float(os.getenv("IMPROVEMENT_MIN_SAMPLE_COVERAGE", "0.6"))
+    improvement_max_promotions_per_run: int = int(os.getenv("IMPROVEMENT_MAX_PROMOTIONS_PER_RUN", "3"))
+
     scout_use_live_sources: bool = _as_bool(os.getenv("SCOUT_USE_LIVE_SOURCES"), True)
     scout_http_timeout_seconds: float = float(os.getenv("SCOUT_HTTP_TIMEOUT_SECONDS", "1.2"))
     scout_enable_rss_adapter: bool = _as_bool(os.getenv("SCOUT_ENABLE_RSS_ADAPTER"), True)
@@ -51,17 +73,14 @@ class Settings(BaseModel):
     )
     scout_rss_urls: list[str] = _as_csv(
         os.getenv("SCOUT_RSS_URLS"),
-        [
-            "https://hnrss.org/frontpage",
-        ],
+        ["https://hnrss.org/frontpage"],
     )
+
     judge_weight_frequency: float = float(os.getenv("JUDGE_WEIGHT_FREQUENCY", "0.24"))
     judge_weight_urgency: float = float(os.getenv("JUDGE_WEIGHT_URGENCY", "0.22"))
     judge_weight_willingness_to_pay: float = float(os.getenv("JUDGE_WEIGHT_WILLINGNESS_TO_PAY", "0.22"))
     judge_weight_delivery_simplicity: float = float(os.getenv("JUDGE_WEIGHT_DELIVERY_SIMPLICITY", "0.16"))
     judge_weight_repeatability: float = float(os.getenv("JUDGE_WEIGHT_REPEATABILITY", "0.16"))
-
-    litellm_model: str = os.getenv("LITELLM_MODEL", "gpt-4o-mini")
 
     langfuse_public_key: str = os.getenv("LANGFUSE_PUBLIC_KEY", "")
     langfuse_secret_key: str = os.getenv("LANGFUSE_SECRET_KEY", "")

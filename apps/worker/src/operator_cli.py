@@ -7,7 +7,10 @@ from packages.db.repository import DatabaseUnavailableError, OpportunityReposito
 from packages.db.schema import apply_schema
 from packages.graph.fulfillment_assembly import run_fulfillment_assembly_workflow
 from packages.graph.hole_discovery import run_hole_discovery_workflow
+from packages.graph.improvement_loop import run_improvement_loop_workflow
 from packages.graph.offer_forge import run_offer_forge_workflow
+from packages.ops.dashboard import build_dashboard_snapshot
+from packages.ops.notifications import notify_event
 
 
 def main() -> None:
@@ -20,12 +23,7 @@ def main() -> None:
     run_cmd.add_argument("--niche", type=str, default=None, help="Override niche for this run")
     run_cmd.add_argument("--max-signals", type=int, default=None, help="Maximum raw signals to ingest")
     run_cmd.add_argument("--skip-persist", action="store_true", help="Skip database writes")
-    run_cmd.add_argument(
-        "--seed-file",
-        type=str,
-        default=None,
-        help="Optional JSON file with a list of pre-collected signals",
-    )
+    run_cmd.add_argument("--seed-file", type=str, default=None, help="Optional JSON file with a list of pre-collected signals")
 
     review_cmd = subparsers.add_parser("review", help="Show pending opportunities for human approval")
     review_cmd.add_argument("--limit", type=int, default=10)
@@ -47,23 +45,33 @@ def main() -> None:
     create_order_cmd = subparsers.add_parser("create-order", help="Create a new paid order")
     create_order_cmd.add_argument("--offer-id", type=int, required=True, help="Offer id")
     create_order_cmd.add_argument("--client-name", type=str, required=True, help="Client name")
-    create_order_cmd.add_argument(
-        "--intake-file",
-        type=str,
-        default=None,
-        help="Optional JSON file with intake payload",
-    )
+    create_order_cmd.add_argument("--intake-file", type=str, default=None, help="Optional JSON file with intake payload")
     create_order_cmd.add_argument("--status", type=str, default="new", help="Initial order status")
 
     fulfillment_cmd = subparsers.add_parser("run-fulfillment", help="Run Fulfillment Assembly workflow")
     fulfillment_cmd.add_argument("--order-id", type=int, default=None, help="Order id")
-    fulfillment_cmd.add_argument(
-        "--artifact-type",
-        type=str,
-        default=None,
-        help="Delivery artifact type (default from env)",
-    )
+    fulfillment_cmd.add_argument("--artifact-type", type=str, default=None, help="Delivery artifact type (default from env)")
     fulfillment_cmd.add_argument("--skip-persist", action="store_true", help="Skip deliverable/learning DB writes")
+
+    dashboard_cmd = subparsers.add_parser("dashboard", help="Show operator dashboard snapshot")
+    dashboard_cmd.add_argument("--window-days", type=int, default=None, help="Metrics lookback window")
+
+    notify_test_cmd = subparsers.add_parser("notify-test", help="Send a test ops webhook notification")
+    notify_test_cmd.add_argument("--event-type", type=str, default="ops.manual_test")
+    notify_test_cmd.add_argument("--message", type=str, default="Manual test notification from AI Drill")
+
+    improve_cmd = subparsers.add_parser("run-improvement", help="Run improvement loop workflow")
+    improve_cmd.add_argument("--window-days", type=int, default=None, help="Metrics/eval lookback window")
+    improve_cmd.add_argument("--skip-persist", action="store_true", help="Skip prompt promotion writes")
+
+    rollback_cmd = subparsers.add_parser("rollback-prompt", help="Rollback active prompt version")
+    rollback_cmd.add_argument("--prompt-key", type=str, required=True, help="Prompt key to rollback")
+    rollback_cmd.add_argument("--to-version-id", type=int, default=None, help="Target prompt_version id")
+    rollback_cmd.add_argument("--reason", type=str, default="manual rollback from CLI")
+
+    events_cmd = subparsers.add_parser("promotion-events", help="Show prompt promotion event logs")
+    events_cmd.add_argument("--prompt-key", type=str, default=None, help="Optional prompt key filter")
+    events_cmd.add_argument("--limit", type=int, default=20)
 
     args = parser.parse_args()
     settings = get_settings()
@@ -78,7 +86,6 @@ def main() -> None:
         seed_signals = None
         if args.seed_file:
             seed_signals = json.loads(Path(args.seed_file).read_text(encoding="utf-8"))
-
         result = run_hole_discovery_workflow(
             settings=settings,
             niche=args.niche,
@@ -86,24 +93,16 @@ def main() -> None:
             seed_signals=seed_signals,
             skip_persist=args.skip_persist,
         )
-        print(
-            json.dumps(
-                {
-                    "niche": result["niche"],
-                    "scout_report": result["scout_report"],
-                    "synthesizer_report": result["synthesizer_report"],
-                    "judge_report": result["judge_report"],
-                    "opportunities": [
-                        {"title": item["title"], "score": item["total_score"]}
-                        for item in result["opportunities"][:5]
-                    ],
-                    "persisted_ids": result["persisted_opportunity_ids"],
-                    "warnings": result["warnings"],
-                },
-                ensure_ascii=False,
-                indent=2,
-            )
-        )
+        print(json.dumps({
+            "niche": result["niche"],
+            "scout_report": result["scout_report"],
+            "synthesizer_report": result["synthesizer_report"],
+            "judge_report": result["judge_report"],
+            "opportunities": [{"title": i["title"], "score": i["total_score"]} for i in result["opportunities"][:5]],
+            "persisted_ids": result["persisted_opportunity_ids"],
+            "warnings": result["warnings"],
+            "notification": result.get("notification"),
+        }, ensure_ascii=False, indent=2))
         return
 
     if args.command == "review":
@@ -140,24 +139,18 @@ def main() -> None:
             channel=args.channel,
             skip_persist=args.skip_persist,
         )
-        print(
-            json.dumps(
-                {
-                    "opportunity": {
-                        "id": result.get("opportunity", {}).get("id"),
-                        "title": result.get("opportunity", {}).get("title"),
-                    },
-                    "offer_name": result.get("offer_draft", {}).get("offer_name"),
-                    "channel": result.get("outreach_asset", {}).get("channel"),
-                    "persisted_offer_id": result.get("persisted_offer_id"),
-                    "persisted_campaign_id": result.get("persisted_campaign_id"),
-                    "warnings": result.get("warnings", []),
-                },
-                ensure_ascii=False,
-                indent=2,
-                default=str,
-            )
-        )
+        print(json.dumps({
+            "opportunity": {
+                "id": result.get("opportunity", {}).get("id"),
+                "title": result.get("opportunity", {}).get("title"),
+            },
+            "offer_name": result.get("offer_draft", {}).get("offer_name"),
+            "channel": result.get("outreach_asset", {}).get("channel"),
+            "persisted_offer_id": result.get("persisted_offer_id"),
+            "persisted_campaign_id": result.get("persisted_campaign_id"),
+            "warnings": result.get("warnings", []),
+            "notification": result.get("notification"),
+        }, ensure_ascii=False, indent=2, default=str))
         return
 
     if args.command == "orders":
@@ -180,7 +173,6 @@ def main() -> None:
         }
         if args.intake_file:
             intake_payload = json.loads(Path(args.intake_file).read_text(encoding="utf-8"))
-
         try:
             created = repo.create_order(
                 offer_id=args.offer_id,
@@ -191,7 +183,6 @@ def main() -> None:
         except DatabaseUnavailableError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False, indent=2))
             return
-
         print(json.dumps({"order": created}, ensure_ascii=False, indent=2, default=str))
         return
 
@@ -202,26 +193,76 @@ def main() -> None:
             artifact_type=args.artifact_type,
             skip_persist=args.skip_persist,
         )
-        print(
-            json.dumps(
-                {
-                    "order": {
-                        "id": result.get("order", {}).get("id"),
-                        "client_name": result.get("order", {}).get("client_name"),
-                    },
-                    "artifact_type": result.get("delivery_artifact", {}).get("artifact_type"),
-                    "artifact_title": result.get("delivery_artifact", {}).get("title"),
-                    "learning_prompt_key": result.get("learning_asset", {}).get("prompt_key"),
-                    "persisted_deliverable_id": result.get("persisted_deliverable_id"),
-                    "persisted_prompt_version_id": result.get("persisted_prompt_version_id"),
-                    "persisted_eval_result_id": result.get("persisted_eval_result_id"),
-                    "warnings": result.get("warnings", []),
-                },
-                ensure_ascii=False,
-                indent=2,
-                default=str,
-            )
+        print(json.dumps({
+            "order": {
+                "id": result.get("order", {}).get("id"),
+                "client_name": result.get("order", {}).get("client_name"),
+            },
+            "artifact_type": result.get("delivery_artifact", {}).get("artifact_type"),
+            "artifact_title": result.get("delivery_artifact", {}).get("title"),
+            "learning_prompt_key": result.get("learning_asset", {}).get("prompt_key"),
+            "persisted_deliverable_id": result.get("persisted_deliverable_id"),
+            "persisted_prompt_version_id": result.get("persisted_prompt_version_id"),
+            "persisted_eval_result_id": result.get("persisted_eval_result_id"),
+            "warnings": result.get("warnings", []),
+            "notification": result.get("notification"),
+        }, ensure_ascii=False, indent=2, default=str))
+        return
+
+    if args.command == "dashboard":
+        window_days = args.window_days or settings.dashboard_default_window_days
+        window_days = max(1, min(window_days, 90))
+        try:
+            snapshot = build_dashboard_snapshot(repository=repo, window_days=window_days)
+        except DatabaseUnavailableError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False, indent=2))
+            return
+        print(json.dumps(snapshot, ensure_ascii=False, indent=2, default=str))
+        return
+
+    if args.command == "notify-test":
+        result = notify_event(settings=settings, event_type=args.event_type, payload={"message": args.message})
+        print(json.dumps({"notification": result}, ensure_ascii=False, indent=2, default=str))
+        return
+
+    if args.command == "run-improvement":
+        result = run_improvement_loop_workflow(
+            settings=settings,
+            window_days=args.window_days,
+            skip_persist=args.skip_persist,
         )
+        print(json.dumps({
+            "window_days": result.get("window_days"),
+            "recommendation_count": len(result.get("promotion_recommendations", [])),
+            "rejected_count": len(result.get("rejected_promotions", [])),
+            "applied_count": len(result.get("applied_promotions", [])),
+            "model_summary": result.get("model_summary", ""),
+            "warnings": result.get("warnings", []),
+            "notification": result.get("notification"),
+        }, ensure_ascii=False, indent=2, default=str))
+        return
+
+    if args.command == "rollback-prompt":
+        try:
+            restored = repo.rollback_prompt_promotion(
+                prompt_key=args.prompt_key,
+                to_prompt_version_id=args.to_version_id,
+                reason=args.reason,
+            )
+        except DatabaseUnavailableError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False, indent=2))
+            return
+        print(json.dumps({"item": restored}, ensure_ascii=False, indent=2, default=str))
+        return
+
+    if args.command == "promotion-events":
+        limit = max(1, min(args.limit, 200))
+        try:
+            items = repo.list_prompt_promotion_events(prompt_key=args.prompt_key, limit=limit)
+        except DatabaseUnavailableError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False, indent=2))
+            return
+        print(json.dumps({"items": items}, ensure_ascii=False, indent=2, default=str))
 
 
 if __name__ == "__main__":

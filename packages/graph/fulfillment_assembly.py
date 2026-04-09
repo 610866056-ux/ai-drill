@@ -5,6 +5,7 @@ from packages.agents import DeliveryAgent, LearningAgent
 from packages.config.settings import Settings
 from packages.db.repository import DatabaseUnavailableError, OpportunityRepository
 from packages.observability.langfuse_tracing import WorkflowTracer, build_workflow_tracer
+from packages.ops.notifications import notify_event
 
 try:
     from langgraph.graph import END, START, StateGraph
@@ -64,13 +65,33 @@ def run_fulfillment_assembly_workflow(
         }
     )
 
+    warnings = list(final_state.get("warnings", []))
+    notification = None
+    if settings.ops_notify_fulfillment:
+        notification = notify_event(
+            settings=settings,
+            event_type="fulfillment_assembly.completed",
+            payload={
+                "order_id": final_state.get("order", {}).get("id"),
+                "client_name": final_state.get("order", {}).get("client_name"),
+                "artifact_type": final_state.get("delivery_artifact", {}).get("artifact_type"),
+                "persisted_deliverable_id": final_state.get("persisted_deliverable_id"),
+                "persisted_prompt_version_id": final_state.get("persisted_prompt_version_id"),
+                "persisted_eval_result_id": final_state.get("persisted_eval_result_id"),
+                "warnings": warnings,
+            },
+        )
+        if not notification.get("sent", False):
+            warnings.append(f"Ops notification not sent: {notification.get('reason', 'unknown')}")
+
     tracer.finish(
         {
             "order_id": final_state.get("order", {}).get("id"),
             "persisted_deliverable_id": final_state.get("persisted_deliverable_id"),
             "persisted_prompt_version_id": final_state.get("persisted_prompt_version_id"),
             "persisted_eval_result_id": final_state.get("persisted_eval_result_id"),
-            "warnings": final_state.get("warnings", []),
+            "warnings": warnings,
+            "notification": notification,
         }
     )
 
@@ -84,7 +105,8 @@ def run_fulfillment_assembly_workflow(
         "persisted_prompt_version_id": final_state.get("persisted_prompt_version_id"),
         "persisted_eval_result_id": final_state.get("persisted_eval_result_id"),
         "review_packet": final_state.get("review_packet", {}),
-        "warnings": final_state.get("warnings", []),
+        "warnings": warnings,
+        "notification": notification,
     }
 
 

@@ -1,0 +1,91 @@
+{
+  "name": "AI Drill - Offer Forge Scheduled Run",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 24
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        260,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8000/workflows/offer-forge/run",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"skip_persist\": false\n}"
+      },
+      "id": "run-offer-forge",
+      "name": "Run Offer Forge",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        560,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\n  \"run_at\": \"{{$now}}\",\n  \"opportunity_id\": \"{{$json[\"opportunity\"][\"id\"]}}\",\n  \"offer_name\": \"{{$json[\"offer_draft\"][\"offer_name\"]}}\",\n  \"channel\": \"{{$json[\"outreach_asset\"][\"channel\"]}}\",\n  \"warnings\": \"{{$json[\"warnings\"]}}\"\n}"
+      },
+      "id": "format-summary",
+      "name": "Format Summary",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        840,
+        260
+      ]
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Run Offer Forge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Offer Forge": {
+      "main": [
+        [
+          {
+            "node": "Format Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {},
+  "versionId": "ai-drill-offer-forge-v1",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    "ai-drill",
+    "phase5",
+    "offer-forge"
+  ]
+}

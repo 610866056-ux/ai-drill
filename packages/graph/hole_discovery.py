@@ -11,6 +11,7 @@ from packages.config.settings import Settings
 from packages.db.repository import DatabaseUnavailableError, OpportunityRepository
 from packages.delivery.brief import build_weekly_market_hole_brief
 from packages.observability.langfuse_tracing import WorkflowTracer, build_workflow_tracer
+from packages.ops.notifications import notify_event
 
 try:
     from langgraph.graph import END, START, StateGraph
@@ -71,13 +72,32 @@ def run_hole_discovery_workflow(
             "tracer": tracer,
         }
     )
+    warnings = list(final_state.get("warnings", []))
+    notification = None
+    if settings.ops_notify_discovery:
+        notification = notify_event(
+            settings=settings,
+            event_type="hole_discovery.completed",
+            payload={
+                "niche": final_state.get("niche", resolved_niche),
+                "opportunity_count": len(final_state.get("opportunities", [])),
+                "persisted_opportunity_ids": final_state.get("persisted_opportunity_ids", []),
+                "collection_mode": final_state.get("scout_report", {}).get("collection_mode"),
+                "warnings": warnings,
+            },
+        )
+        if not notification.get("sent", False):
+            warnings.append(f"Ops notification not sent: {notification.get('reason', 'unknown')}")
+
     tracer.finish(
         {
             "persisted_opportunity_ids": final_state.get("persisted_opportunity_ids", []),
             "opportunity_count": len(final_state.get("opportunities", [])),
-            "warnings": final_state.get("warnings", []),
+            "warnings": warnings,
+            "notification": notification,
         }
     )
+
     return {
         "niche": final_state.get("niche", resolved_niche),
         "opportunities": final_state.get("opportunities", []),
@@ -87,7 +107,8 @@ def run_hole_discovery_workflow(
         "persisted_opportunity_ids": final_state.get("persisted_opportunity_ids", []),
         "review_packet": final_state.get("review_packet", {}),
         "generated_brief": final_state.get("generated_brief", ""),
-        "warnings": final_state.get("warnings", []),
+        "warnings": warnings,
+        "notification": notification,
     }
 
 

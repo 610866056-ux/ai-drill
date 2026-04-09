@@ -2,13 +2,19 @@ import unittest
 from unittest.mock import patch
 
 from apps.api.src import main
-from apps.api.src.main import FulfillmentAssemblyRequest, HoleDiscoveryRequest, OfferForgeRequest
+from apps.api.src.main import (
+    FulfillmentAssemblyRequest,
+    HoleDiscoveryRequest,
+    ImprovementLoopRequest,
+    OfferForgeRequest,
+    OpsNotificationTestRequest,
+    PromptRollbackRequest,
+)
 
 
 class ApiMainTests(unittest.TestCase):
     def test_root_returns_expected_shape(self):
         payload = main.root()
-
         self.assertEqual(payload["status"], "ok")
         self.assertEqual(payload["message"], "AI Drill backend is running")
         self.assertEqual(payload["name"], main.settings.app_name)
@@ -49,9 +55,7 @@ class ApiMainTests(unittest.TestCase):
             "generated_brief": "# brief",
             "warnings": [],
         }
-
         payload = main.run_hole_discovery(HoleDiscoveryRequest(skip_persist=True))
-
         self.assertEqual(payload["niche"], "local business customer-review intelligence")
         self.assertEqual(len(payload["opportunities"]), 1)
         self.assertEqual(payload["persisted_opportunity_ids"], [1])
@@ -67,9 +71,7 @@ class ApiMainTests(unittest.TestCase):
             "review_packet": {"approval_required": True},
             "warnings": [],
         }
-
         payload = main.run_offer_forge(OfferForgeRequest(opportunity_id=1, skip_persist=True))
-
         self.assertEqual(payload["opportunity"]["id"], 1)
         self.assertEqual(payload["offer_draft"]["offer_name"], "Decision Clarity Sprint")
         self.assertEqual(payload["outreach_asset"]["channel"], "email")
@@ -88,12 +90,61 @@ class ApiMainTests(unittest.TestCase):
             "review_packet": {"approval_required": True},
             "warnings": [],
         }
-
         payload = main.run_fulfillment_assembly(FulfillmentAssemblyRequest(order_id=5, skip_persist=True))
-
         self.assertEqual(payload["order"]["id"], 5)
         self.assertEqual(payload["delivery_artifact"]["artifact_type"], "weekly_market_hole_brief")
         self.assertEqual(payload["learning_asset"]["prompt_key"], "delivery_agent.fulfillment_markdown")
+
+    @patch("apps.api.src.main.run_improvement_loop_workflow")
+    def test_run_improvement_loop_endpoint(self, mock_run):
+        mock_run.return_value = {
+            "window_days": 14,
+            "promotion_recommendations": [{"prompt_key": "x"}],
+            "rejected_promotions": [{"prompt_key": "y"}],
+            "applied_promotions": [{"prompt_key": "x"}],
+            "model_summary": "summary",
+            "warnings": [],
+        }
+        payload = main.run_improvement_loop(ImprovementLoopRequest(window_days=14, skip_persist=True))
+        self.assertEqual(payload["window_days"], 14)
+        self.assertEqual(len(payload["promotion_recommendations"]), 1)
+        self.assertEqual(len(payload["rejected_promotions"]), 1)
+
+    @patch.object(main.repo, "rollback_prompt_promotion")
+    def test_rollback_prompt_promotion_endpoint(self, mock_rollback):
+        mock_rollback.return_value = {"id": 3, "prompt_key": "offer_architect.draft", "version": "v1"}
+        payload = main.rollback_prompt_promotion(
+            PromptRollbackRequest(prompt_key="offer_architect.draft", to_prompt_version_id=3)
+        )
+        self.assertEqual(payload["item"]["id"], 3)
+        self.assertEqual(payload["item"]["prompt_key"], "offer_architect.draft")
+
+    @patch.object(main.repo, "list_prompt_promotion_events")
+    def test_list_prompt_promotion_events_endpoint(self, mock_list):
+        mock_list.return_value = [{"id": 1, "decision": "promoted"}]
+        payload = main.list_prompt_promotion_events(prompt_key="offer_architect.draft", limit=10)
+        self.assertEqual(len(payload["items"]), 1)
+        self.assertEqual(payload["items"][0]["decision"], "promoted")
+
+    @patch("apps.api.src.main.build_dashboard_snapshot")
+    def test_dashboard_overview_endpoint(self, mock_dashboard):
+        mock_dashboard.return_value = {
+            "window_days": 7,
+            "pipeline": {"opportunities": {"pending_opportunities": 3}},
+            "weekly_kpis": {"opportunities_found": 5},
+            "conversion_proxies": {"opportunity_approval_rate": 60.0},
+            "data_gaps": [],
+        }
+        payload = main.dashboard_overview(window_days=7)
+        self.assertEqual(payload["window_days"], 7)
+        self.assertIn("weekly_kpis", payload)
+
+    @patch("apps.api.src.main.notify_event")
+    def test_ops_notify_test_endpoint(self, mock_notify):
+        mock_notify.return_value = {"sent": True, "status_code": 200, "event_type": "ops.manual_test"}
+        payload = main.ops_notify_test(OpsNotificationTestRequest())
+        self.assertTrue(payload["notification"]["sent"])
+        self.assertEqual(payload["notification"]["event_type"], "ops.manual_test")
 
     @patch.object(main.repo, "list_pending_opportunities")
     def test_list_pending_opportunities(self, mock_list):

@@ -1,4 +1,4 @@
-.PHONY: run install freeze test init-db run-discovery review approved run-offer-forge orders create-order run-fulfillment
+.PHONY: run install freeze test init-db run-discovery review approved run-offer-forge orders create-order run-fulfillment dashboard notify-test run-improvement rollback-prompt promotion-events
 
 run:
 	uvicorn apps.api.src.main:app --reload
@@ -30,6 +30,21 @@ create-order:
 
 run-fulfillment:
 	python -m apps.worker.src.operator_cli run-fulfillment --skip-persist
+
+dashboard:
+	python -m apps.worker.src.operator_cli dashboard
+
+notify-test:
+	python -m apps.worker.src.operator_cli notify-test --message "hello from ai-drill"
+
+run-improvement:
+	python -m apps.worker.src.operator_cli run-improvement --skip-persist
+
+rollback-prompt:
+	python -m apps.worker.src.operator_cli rollback-prompt --prompt-key delivery_agent.fulfillment_markdown
+
+promotion-events:
+	python -m apps.worker.src.operator_cli promotion-events --limit 20
 
 test:
 	python -m unittest discover -s tests -v

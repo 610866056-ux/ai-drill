@@ -34,9 +34,9 @@ Sell certainty, not generic AI services.
 
 ## Status snapshot (2026-04-09)
 - Branch: `main`
-- Phase target in progress: Blueprint Phase 4 (Delivery Agent + Learning Agent)
+- Phase target in progress: Blueprint Phase 6 hardening (guardrails + rollback controls)
 - API and CLI are runnable
-- LangGraph flows now include hole-discovery, offer-forge, and fulfillment-assembly
+- LangGraph flows now include hole-discovery, offer-forge, fulfillment-assembly, improvement-loop
 - Memory tree expanded with architecture/decision/workflow/changelog docs
 
 ## Completed phases
@@ -84,54 +84,66 @@ Sell certainty, not generic AI services.
 - adapter tests added and passing
 
 ### Phase 6 - Blueprint Phase 3 (completed)
-- Offer Architect agent added for offer, pricing ladder, LP copy, diagnostic form, fulfillment checklist
-- Outreach agent added for channel-specific outreach and follow-up cadence
-- Offer Forge workflow added (`load -> offer -> outreach -> persist -> review`)
-- API endpoint added: `/workflows/offer-forge/run`
-- CLI commands added: `approved`, `run-offer-forge`
-- repository methods added for approved opportunity retrieval and offer/campaign persistence
-- Phase 3 tests added and passing
+- Offer Architect + Outreach agents and Offer Forge workflow
+- approved opportunity retrieval + persistence to `offers` and `campaigns`
+- API/CLI support and tests
 
 ### Phase 7 - Blueprint Phase 4 (completed)
-- Delivery Agent added for first-pass external-facing markdown artifact generation
-- Learning Agent added for template extraction, prompt update payload, and eval score generation
-- Fulfillment Assembly workflow added (`load_order -> parse_intake -> plan_tasks -> retrieve_assets -> draft_delivery -> persist_delivery -> learn -> prepare_review`)
-- API endpoint added: `/workflows/fulfillment-assembly/run`
-- CLI commands added: `orders`, `create-order`, `run-fulfillment`
-- repository methods added for order, deliverable, prompt-version, and eval-result persistence
-- Phase 4 tests added and passing
+- Delivery + Learning agents and Fulfillment Assembly workflow
+- persistence to `deliverables`, `prompt_versions`, `eval_results`
+- API/CLI support and tests
+
+### Phase 8 - Blueprint Phase 5 (completed)
+- ops dashboard snapshot, webhook notifications, and n8n templates
+- API endpoints: `/dashboard/overview`, `/ops/notify/test`
+- CLI commands: `dashboard`, `notify-test`
+
+### Phase 9 - Blueprint Phase 6 (completed)
+- LiteLLM router abstraction (`packages/llm/router.py`)
+- Improvement Loop workflow (`/workflows/improvement-loop/run`)
+- prompt promotion policy and repository promotion actions
+- guarded promotion policy (`min_score_lift`, `min_sample_coverage`)
+- promotion event logging + rollback actions
+- CLI commands `run-improvement`, `promotion-events`, `rollback-prompt`
+- API endpoints for rollback + promotion event listing
+- weekly n8n template for improvement loop batch
+- Phase 6 tests added and passing
 
 ## Current capabilities
 - discover and rank opportunities from public-signal-like inputs
-- provide cluster evidence and decision bottleneck summaries
-- generate rationale-backed opportunity scores
-- persist ranked opportunities for review/approval workflow
-- generate sellable offer draft from approved opportunities
-- generate outreach copy + cadence assets
-- persist offer and campaign drafts to DB
-- create and process paid orders through fulfillment assembly
-- generate draft delivery artifacts and operator review packets
-- extract reusable learning assets and persist prompt/eval records
+- generate offers and outreach assets from approved opportunities
+- assemble fulfillment drafts and extract reusable learning assets
+- monitor pipeline and KPI snapshots
+- run improvement loop with recommendation + optional prompt promotion writeback
+- optionally use model routing for improvement summary when enabled
 
 ## Open gaps against full blueprint
-- PydanticAI/LiteLLM model-driven reasoning path for agents not connected yet
-- Fulfillment output is deterministic template-first, not yet model-routed
-- n8n side automations for offer/fulfillment are not wired yet
-- client self-serve portal and billing automation not started
+- core agent generation path is still mostly deterministic/template-based
+- prompt promotion guardrails are threshold-based and global; segment-specific regression checks are still missing
+- notification routing currently webhook-only (no native Slack/Telegram adapters yet)
+- client portal and billing automation not started
 
 ## Current next step
-Blueprint Phase 5: n8n automation wiring, notifications, and operator dashboard refinement.
+Blueprint Phase 7: model-routed generation for core agents + stronger eval guardrails and rollback policy.
 
 ## Memory index
 - Architecture tree: `memory/architecture/SYSTEM_TREE.md`
-- Workflow record: `memory/workflows/WORKFLOW_HOLE_DISCOVERY_PHASE2.md`
-- Workflow record: `memory/workflows/WORKFLOW_OFFER_FORGE_PHASE3.md`
-- Workflow record: `memory/workflows/WORKFLOW_FULFILLMENT_ASSEMBLY_PHASE4.md`
-- Key decision: `memory/decisions/ADR-0001-PHASE2-AGENT-BOUNDARIES.md`
-- Key decision: `memory/decisions/ADR-0002-PHASE3-OFFER-FORGE.md`
-- Key decision: `memory/decisions/ADR-0003-PHASE4-FULFILLMENT-LEARNING.md`
-- Latest update logs:
+- Workflow records:
+- `memory/workflows/WORKFLOW_HOLE_DISCOVERY_PHASE2.md`
+- `memory/workflows/WORKFLOW_OFFER_FORGE_PHASE3.md`
+- `memory/workflows/WORKFLOW_FULFILLMENT_ASSEMBLY_PHASE4.md`
+- `memory/workflows/WORKFLOW_OPS_AUTOMATION_PHASE5.md`
+- `memory/workflows/WORKFLOW_IMPROVEMENT_LOOP_PHASE6.md`
+- Decision records:
+- `memory/decisions/ADR-0001-PHASE2-AGENT-BOUNDARIES.md`
+- `memory/decisions/ADR-0002-PHASE3-OFFER-FORGE.md`
+- `memory/decisions/ADR-0003-PHASE4-FULFILLMENT-LEARNING.md`
+- `memory/decisions/ADR-0004-PHASE5-OPS-AUTOMATION.md`
+- `memory/decisions/ADR-0005-PHASE6-IMPROVEMENT-LOOP.md`
+- Changelog records:
 - `memory/changelog/2026-04-08_PHASE2_UPDATE.md`
 - `memory/changelog/2026-04-09_PHASE25_SCOUT_ADAPTERS_UPDATE.md`
 - `memory/changelog/2026-04-09_PHASE3_OFFER_FORGE_UPDATE.md`
 - `memory/changelog/2026-04-09_PHASE4_FULFILLMENT_LEARNING_UPDATE.md`
+- `memory/changelog/2026-04-09_PHASE5_OPS_AUTOMATION_UPDATE.md`
+- `memory/changelog/2026-04-09_PHASE6_IMPROVEMENT_LOOP_UPDATE.md`

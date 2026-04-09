@@ -5,13 +5,16 @@ from packages.config.settings import get_settings
 from packages.db.repository import DatabaseUnavailableError, OpportunityRepository
 from packages.graph.fulfillment_assembly import run_fulfillment_assembly_workflow
 from packages.graph.hole_discovery import run_hole_discovery_workflow
+from packages.graph.improvement_loop import run_improvement_loop_workflow
 from packages.graph.offer_forge import run_offer_forge_workflow
 from packages.health.checks import check_postgres, check_qdrant
+from packages.ops.dashboard import build_dashboard_snapshot
+from packages.ops.notifications import notify_event
 
 settings = get_settings()
 repo = OpportunityRepository(settings)
 
-app = FastAPI(title="AI Drill API", version="0.3.0")
+app = FastAPI(title="AI Drill API", version="0.6.0")
 
 
 class HoleDiscoveryRequest(BaseModel):
@@ -31,6 +34,22 @@ class FulfillmentAssemblyRequest(BaseModel):
     order_id: int | None = Field(default=None, ge=1)
     artifact_type: str | None = Field(default=None)
     skip_persist: bool = Field(default=False)
+
+
+class ImprovementLoopRequest(BaseModel):
+    window_days: int | None = Field(default=None, ge=1, le=90)
+    skip_persist: bool = Field(default=False)
+
+
+class PromptRollbackRequest(BaseModel):
+    prompt_key: str = Field(min_length=1)
+    to_prompt_version_id: int | None = Field(default=None, ge=1)
+    reason: str = Field(default="manual rollback from API")
+
+
+class OpsNotificationTestRequest(BaseModel):
+    event_type: str = Field(default="ops.manual_test")
+    message: str = Field(default="Manual test notification from AI Drill")
 
 
 @app.get("/")
@@ -74,36 +93,69 @@ def health_deps():
 
 @app.post("/workflows/hole-discovery/run")
 def run_hole_discovery(payload: HoleDiscoveryRequest):
-    result = run_hole_discovery_workflow(
+    return run_hole_discovery_workflow(
         settings=settings,
         niche=payload.niche,
         max_signals=payload.max_signals,
         seed_signals=payload.seed_signals,
         skip_persist=payload.skip_persist,
     )
-    return result
 
 
 @app.post("/workflows/offer-forge/run")
 def run_offer_forge(payload: OfferForgeRequest):
-    result = run_offer_forge_workflow(
+    return run_offer_forge_workflow(
         settings=settings,
         opportunity_id=payload.opportunity_id,
         channel=payload.channel,
         skip_persist=payload.skip_persist,
     )
-    return result
 
 
 @app.post("/workflows/fulfillment-assembly/run")
 def run_fulfillment_assembly(payload: FulfillmentAssemblyRequest):
-    result = run_fulfillment_assembly_workflow(
+    return run_fulfillment_assembly_workflow(
         settings=settings,
         order_id=payload.order_id,
         artifact_type=payload.artifact_type,
         skip_persist=payload.skip_persist,
     )
-    return result
+
+
+@app.post("/workflows/improvement-loop/run")
+def run_improvement_loop(payload: ImprovementLoopRequest):
+    return run_improvement_loop_workflow(
+        settings=settings,
+        window_days=payload.window_days,
+        skip_persist=payload.skip_persist,
+    )
+
+
+@app.post("/workflows/improvement-loop/rollback")
+def rollback_prompt_promotion(payload: PromptRollbackRequest):
+    try:
+        restored = repo.rollback_prompt_promotion(
+            prompt_key=payload.prompt_key,
+            to_prompt_version_id=payload.to_prompt_version_id,
+            reason=payload.reason,
+        )
+    except DatabaseUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=f"Database unavailable: {exc}") from exc
+
+    if not restored:
+        raise HTTPException(status_code=404, detail="Rollback target not found")
+
+    return {"item": restored}
+
+
+@app.get("/improvement/promotion-events")
+def list_prompt_promotion_events(prompt_key: str | None = None, limit: int = 20):
+    resolved_limit = max(1, min(limit, 200))
+    try:
+        events = repo.list_prompt_promotion_events(prompt_key=prompt_key, limit=resolved_limit)
+    except DatabaseUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=f"Database unavailable: {exc}") from exc
+    return {"items": events}
 
 
 @app.get("/opportunities/review")
@@ -126,3 +178,26 @@ def approve_opportunity(opportunity_id: int):
         raise HTTPException(status_code=404, detail="Opportunity not found")
 
     return {"item": updated}
+
+
+@app.get("/dashboard/overview")
+def dashboard_overview(window_days: int | None = None):
+    resolved_window_days = window_days or settings.dashboard_default_window_days
+    resolved_window_days = max(1, min(resolved_window_days, 90))
+
+    try:
+        snapshot = build_dashboard_snapshot(repository=repo, window_days=resolved_window_days)
+    except DatabaseUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=f"Database unavailable: {exc}") from exc
+
+    return snapshot
+
+
+@app.post("/ops/notify/test")
+def ops_notify_test(payload: OpsNotificationTestRequest):
+    result = notify_event(
+        settings=settings,
+        event_type=payload.event_type,
+        payload={"message": payload.message},
+    )
+    return {"notification": result}

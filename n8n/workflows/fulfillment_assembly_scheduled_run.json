@@ -1,0 +1,91 @@
+{
+  "name": "AI Drill - Fulfillment Assembly Scheduled Run",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 6
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        240,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8000/workflows/fulfillment-assembly/run",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"skip_persist\": false\n}"
+      },
+      "id": "run-fulfillment",
+      "name": "Run Fulfillment Assembly",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        550,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\n  \"run_at\": \"{{$now}}\",\n  \"order_id\": \"{{$json[\"order\"][\"id\"]}}\",\n  \"client_name\": \"{{$json[\"order\"][\"client_name\"]}}\",\n  \"artifact_type\": \"{{$json[\"delivery_artifact\"][\"artifact_type\"]}}\",\n  \"persisted_deliverable_id\": \"{{$json[\"persisted_deliverable_id\"]}}\",\n  \"warnings\": \"{{$json[\"warnings\"]}}\"\n}"
+      },
+      "id": "format-summary",
+      "name": "Format Summary",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        840,
+        260
+      ]
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Run Fulfillment Assembly",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Fulfillment Assembly": {
+      "main": [
+        [
+          {
+            "node": "Format Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {},
+  "versionId": "ai-drill-fulfillment-assembly-v1",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    "ai-drill",
+    "phase5",
+    "fulfillment"
+  ]
+}

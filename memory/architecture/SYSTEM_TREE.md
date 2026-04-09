@@ -1,66 +1,65 @@
-# System Tree (Phase 4)
+# System Tree (Phase 6)
 
 ## Repo tree (operational)
 ```text
 ai-drill/
-├─ apps/
-│  ├─ api/src/main.py
-│  └─ worker/src/operator_cli.py
-├─ packages/
-│  ├─ agents/
-│  │  ├─ models.py
-│  │  ├─ scout.py
-│  │  ├─ synthesizer.py
-│  │  ├─ opportunity_judge.py
-│  │  ├─ offer_architect.py
-│  │  ├─ outreach.py
-│  │  ├─ delivery_agent.py
-│  │  ├─ learning_agent.py
-│  │  └─ hole_discovery.py (compat wrapper)
-│  ├─ ingestion/scout_adapters.py
-│  ├─ graph/hole_discovery.py
-│  ├─ graph/offer_forge.py
-│  ├─ graph/fulfillment_assembly.py
-│  ├─ db/repository.py
-│  ├─ delivery/brief.py
-│  └─ observability/langfuse_tracing.py
-├─ infra/sql/001_mvp_schema.sql
-└─ n8n/workflows/hole_discovery_scheduled_ingestion.json
+?? apps/
+?  ?? api/src/main.py
+?  ?? worker/src/operator_cli.py
+?? packages/
+?  ?? agents/
+?  ?  ?? scout.py / synthesizer.py / opportunity_judge.py
+?  ?  ?? offer_architect.py / outreach.py
+?  ?  ?? delivery_agent.py / learning_agent.py
+?  ?  ?? models.py
+?  ?? ingestion/scout_adapters.py
+?  ?? graph/
+?  ?  ?? hole_discovery.py
+?  ?  ?? offer_forge.py
+?  ?  ?? fulfillment_assembly.py
+?  ?  ?? improvement_loop.py
+?  ?? db/repository.py
+?  ?? ops/dashboard.py
+?  ?? ops/notifications.py
+?  ?? llm/router.py
+?  ?? improvement/prompt_promotion.py
+?  ?? observability/langfuse_tracing.py
+?? infra/sql/001_mvp_schema.sql
+?? n8n/workflows/*.json
 ```
 
 ## Logical system tree
 ```text
 AI Drill Core System
-├─ Ingestion/Sensing
-│  ├─ Scout Agent -> typed MarketSignal[]
-│  └─ Adapters: RSS, Reddit forum, Hacker News API
-├─ Compression
-│  └─ Synthesizer Agent -> PainCluster[] + decision_bottlenecks
-├─ Decision
-│  └─ Opportunity Judge Agent -> OpportunityScore[] + rationale
-├─ Offer generation
-│  └─ Offer Architect Agent -> OfferDraft
-├─ Outreach generation
-│  └─ Outreach Agent -> OutreachAsset
-├─ Fulfillment
-│  ├─ Delivery Agent -> DeliveryArtifact markdown draft
-│  └─ Learning Agent -> reusable template + prompt/eval payload
-├─ Orchestration
-│  ├─ Hole Discovery graph: collect -> dedupe -> cluster -> score -> persist -> review
-│  ├─ Offer Forge graph: load -> offer -> outreach -> persist -> review
-│  └─ Fulfillment Assembly graph:
-│     load_order -> parse_intake -> plan_tasks -> retrieve_assets -> draft_delivery -> persist_delivery -> learn -> prepare_review
-├─ Persistence
-│  └─ PostgreSQL repository for signals/clusters/opportunities/offers/campaigns/orders/deliverables/prompt_versions/eval_results
-├─ Delivery seed artifact
-│  └─ weekly market-hole brief (markdown)
-└─ Observability
-   └─ Langfuse tracing wrapper (optional)
+?? Ingestion/Sensing
+?  ?? Scout adapters (RSS, Reddit forum, Hacker News API)
+?? Compression
+?  ?? Synthesizer Agent
+?? Decision
+?  ?? Opportunity Judge Agent
+?? Offer pipeline
+?  ?? Offer Architect Agent
+?  ?? Outreach Agent
+?? Fulfillment pipeline
+?  ?? Delivery Agent
+?  ?? Learning Agent
+?? Improvement pipeline
+?  ?? Prompt promotion policy
+?  ?? Improvement Loop workflow
+?  ?? Prompt promotion event log + rollback controls
+?  ?? Optional model-routed summary via LiteLLM router
+?? Ops & Monitoring
+?  ?? Dashboard snapshot
+?  ?? Webhook notifications
+?? Persistence
+?  ?? PostgreSQL tables (signals -> opportunities -> offers -> orders -> deliverables -> prompts/evals)
+?? Orchestration
+   ?? LangGraph workflows: discovery, offer-forge, fulfillment-assembly, improvement-loop
 ```
 
 ## Integration boundary notes
-- Workflow attempts live adapters first, then falls back to fixtures when needed.
-- Agent wrappers in `packages/agents/hole_discovery.py` keep old call signatures stable.
-- Offer Forge is triggered by approved opportunities and supports persistence skip mode.
-- Fulfillment Assembly is triggered by paid orders and supports persistence skip mode for dry runs.
-- Learning outputs can be persisted to `prompt_versions` + `eval_results` for improvement loop bootstrapping.
+- Discovery/Offer/Fulfillment keep deterministic core behavior with optional notification hooks.
+- Improvement loop can run dry (`skip_persist`) or apply guarded prompt promotions to `prompt_versions.metadata`.
+- Promotion changes are auditable via `prompt_promotion_events`, with rollback endpoints in API/CLI.
+- LiteLLM routing is gated by env flags and API key; fallback summary remains deterministic.
+- n8n workflows orchestrate periodic API calls for discovery, offer forge, fulfillment, and improvement batches.

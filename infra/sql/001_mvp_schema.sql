@@ -118,8 +118,22 @@ CREATE TABLE IF NOT EXISTS eval_results (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS prompt_promotion_events (
+    id BIGSERIAL PRIMARY KEY,
+    prompt_key TEXT NOT NULL,
+    decision TEXT NOT NULL DEFAULT 'promoted',
+    from_prompt_version_id BIGINT REFERENCES prompt_versions(id) ON DELETE SET NULL,
+    to_prompt_version_id BIGINT REFERENCES prompt_versions(id) ON DELETE SET NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 CREATE INDEX IF NOT EXISTS idx_opportunities_status_created
     ON opportunities (status, created_at DESC);
 
 CREATE INDEX IF NOT EXISTS idx_signal_items_collected
     ON signal_items (collected_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_prompt_promotion_events_key_created
+    ON prompt_promotion_events (prompt_key, created_at DESC);
