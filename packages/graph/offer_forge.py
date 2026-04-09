@@ -3,6 +3,7 @@ from typing import Any, TypedDict
 from packages.agents import OfferArchitectAgent, OutreachAgent
 from packages.config.settings import Settings
 from packages.db.repository import DatabaseUnavailableError, OpportunityRepository
+from packages.llm.router import LiteLLMRouter
 from packages.observability.langfuse_tracing import WorkflowTracer, build_workflow_tracer
 from packages.ops.notifications import notify_event
 
@@ -101,8 +102,8 @@ def run_offer_forge_workflow(
 def _build_graph(settings: Settings):
     builder = StateGraph(OfferForgeState)
     builder.add_node("load_opportunity", _wrap_traced("load_opportunity", _load_opportunity_node(settings)))
-    builder.add_node("generate_offer", _wrap_traced("generate_offer", _generate_offer_node))
-    builder.add_node("generate_outreach", _wrap_traced("generate_outreach", _generate_outreach_node))
+    builder.add_node("generate_offer", _wrap_traced("generate_offer", _generate_offer_node(settings)))
+    builder.add_node("generate_outreach", _wrap_traced("generate_outreach", _generate_outreach_node(settings)))
     builder.add_node("persist_assets", _wrap_traced("persist_assets", _persist_assets_node(settings)))
     builder.add_node("prepare_review", _wrap_traced("prepare_review", _prepare_review_node))
 
@@ -162,19 +163,30 @@ def _route_after_load(state: OfferForgeState) -> str:
     return "prepare_review"
 
 
-def _generate_offer_node(state: OfferForgeState) -> dict[str, Any]:
-    architect = OfferArchitectAgent()
-    opportunity = state.get("opportunity", {})
-    niche = opportunity.get("niche", "general market intelligence")
-    offer_draft = architect.generate(opportunity=opportunity, niche=niche)
-    return {"offer_draft": offer_draft}
+def _generate_offer_node(settings: Settings):
+    router = LiteLLMRouter(settings) if settings.model_route_offer_architect else None
+    architect = OfferArchitectAgent(router=router)
+
+    def _inner(state: OfferForgeState) -> dict[str, Any]:
+        opportunity = state.get("opportunity", {})
+        niche = opportunity.get("niche", "general market intelligence")
+        offer_draft = architect.generate(opportunity=opportunity, niche=niche)
+        return {"offer_draft": offer_draft}
+
+    return _inner
 
 
-def _generate_outreach_node(state: OfferForgeState) -> dict[str, Any]:
-    channel = state.get("channel", "email")
-    offer_draft = state.get("offer_draft", {})
-    outreach = OutreachAgent().generate(offer_draft=offer_draft, channel=channel)
-    return {"outreach_asset": outreach}
+def _generate_outreach_node(settings: Settings):
+    router = LiteLLMRouter(settings) if settings.model_route_outreach else None
+    outreach_agent = OutreachAgent(router=router)
+
+    def _inner(state: OfferForgeState) -> dict[str, Any]:
+        channel = state.get("channel", "email")
+        offer_draft = state.get("offer_draft", {})
+        outreach = outreach_agent.generate(offer_draft=offer_draft, channel=channel)
+        return {"outreach_asset": outreach}
+
+    return _inner
 
 
 def _persist_assets_node(settings: Settings):

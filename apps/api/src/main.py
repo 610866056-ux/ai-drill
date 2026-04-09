@@ -14,7 +14,7 @@ from packages.ops.notifications import notify_event
 settings = get_settings()
 repo = OpportunityRepository(settings)
 
-app = FastAPI(title="AI Drill API", version="0.6.0")
+app = FastAPI(title="AI Drill API", version="0.7.0")
 
 
 class HoleDiscoveryRequest(BaseModel):
@@ -39,6 +39,7 @@ class FulfillmentAssemblyRequest(BaseModel):
 class ImprovementLoopRequest(BaseModel):
     window_days: int | None = Field(default=None, ge=1, le=90)
     skip_persist: bool = Field(default=False)
+    auto_rollback: bool | None = Field(default=None)
 
 
 class PromptRollbackRequest(BaseModel):
@@ -128,6 +129,7 @@ def run_improvement_loop(payload: ImprovementLoopRequest):
         settings=settings,
         window_days=payload.window_days,
         skip_persist=payload.skip_persist,
+        auto_rollback=payload.auto_rollback,
     )
 
 

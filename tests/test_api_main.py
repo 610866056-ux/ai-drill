@@ -102,10 +102,12 @@ class ApiMainTests(unittest.TestCase):
             "promotion_recommendations": [{"prompt_key": "x"}],
             "rejected_promotions": [{"prompt_key": "y"}],
             "applied_promotions": [{"prompt_key": "x"}],
+            "rollback_candidates": [],
+            "applied_rollbacks": [],
             "model_summary": "summary",
             "warnings": [],
         }
-        payload = main.run_improvement_loop(ImprovementLoopRequest(window_days=14, skip_persist=True))
+        payload = main.run_improvement_loop(ImprovementLoopRequest(window_days=14, skip_persist=True, auto_rollback=True))
         self.assertEqual(payload["window_days"], 14)
         self.assertEqual(len(payload["promotion_recommendations"]), 1)
         self.assertEqual(len(payload["rejected_promotions"]), 1)

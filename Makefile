@@ -1,4 +1,4 @@
-.PHONY: run install freeze test init-db run-discovery review approved run-offer-forge orders create-order run-fulfillment dashboard notify-test run-improvement rollback-prompt promotion-events
+.PHONY: run install freeze test init-db run-discovery review approved run-offer-forge orders create-order run-fulfillment dashboard notify-test run-improvement run-improvement-auto rollback-prompt promotion-events
 
 run:
 	uvicorn apps.api.src.main:app --reload
@@ -39,6 +39,9 @@ notify-test:
 
 run-improvement:
 	python -m apps.worker.src.operator_cli run-improvement --skip-persist
+
+run-improvement-auto:
+	python -m apps.worker.src.operator_cli run-improvement --auto-rollback
 
 rollback-prompt:
 	python -m apps.worker.src.operator_cli rollback-prompt --prompt-key delivery_agent.fulfillment_markdown

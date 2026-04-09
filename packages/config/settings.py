@@ -40,6 +40,10 @@ class Settings(BaseModel):
     litellm_model: str = os.getenv("LITELLM_MODEL", "gpt-4o-mini")
     litellm_api_base: str = os.getenv("LITELLM_API_BASE", "")
     enable_model_routing: bool = _as_bool(os.getenv("ENABLE_MODEL_ROUTING"), False)
+    model_route_offer_architect: bool = _as_bool(os.getenv("MODEL_ROUTE_OFFER_ARCHITECT"), True)
+    model_route_outreach: bool = _as_bool(os.getenv("MODEL_ROUTE_OUTREACH"), True)
+    model_route_delivery: bool = _as_bool(os.getenv("MODEL_ROUTE_DELIVERY"), True)
+    model_route_learning: bool = _as_bool(os.getenv("MODEL_ROUTE_LEARNING"), True)
 
     default_niche: str = os.getenv("DEFAULT_NICHE", "local business customer-review intelligence")
     discovery_max_signals: int = int(os.getenv("DISCOVERY_MAX_SIGNALS", "40"))
@@ -61,6 +65,9 @@ class Settings(BaseModel):
     improvement_min_score_lift: float = float(os.getenv("IMPROVEMENT_MIN_SCORE_LIFT", "1.0"))
     improvement_min_sample_coverage: float = float(os.getenv("IMPROVEMENT_MIN_SAMPLE_COVERAGE", "0.6"))
     improvement_max_promotions_per_run: int = int(os.getenv("IMPROVEMENT_MAX_PROMOTIONS_PER_RUN", "3"))
+    improvement_auto_rollback_enabled: bool = _as_bool(os.getenv("IMPROVEMENT_AUTO_ROLLBACK_ENABLED"), False)
+    improvement_auto_rollback_min_samples: int = int(os.getenv("IMPROVEMENT_AUTO_ROLLBACK_MIN_SAMPLES", "3"))
+    improvement_max_allowed_score_drop: float = float(os.getenv("IMPROVEMENT_MAX_ALLOWED_SCORE_DROP", "5.0"))
 
     scout_use_live_sources: bool = _as_bool(os.getenv("SCOUT_USE_LIVE_SOURCES"), True)
     scout_http_timeout_seconds: float = float(os.getenv("SCOUT_HTTP_TIMEOUT_SECONDS", "1.2"))

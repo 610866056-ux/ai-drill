@@ -33,6 +33,32 @@ class DeliveryAgentTests(unittest.TestCase):
         self.assertIn("Operator Checklist", artifact["content_markdown"])
         self.assertGreaterEqual(artifact["confidence"], 0.7)
 
+    def test_generate_delivery_artifact_uses_model_enhancement_when_available(self):
+        class _RouterStub:
+            enabled = True
+
+            def generate_text(self, **kwargs):
+                return {
+                    "ok": True,
+                    "text": (
+                        '{"title":"Enhanced Pack","summary":"enhanced",'
+                        '"sections":[{"heading":"Executive Summary","body":"model body"}],'
+                        '"checklist":["check-a"],"confidence":0.88}'
+                    ),
+                }
+
+        agent = DeliveryAgent(router=_RouterStub())
+        artifact = agent.generate(
+            order={"id": 1, "client_name": "Acme", "opportunity_title": "Sprint"},
+            intake_summary={"primary_decision": "x", "desired_outcome": "y"},
+            task_graph=[],
+            retrieved_assets={},
+            artifact_type="weekly_market_hole_brief",
+        )
+        self.assertEqual(artifact["title"], "Enhanced Pack")
+        self.assertEqual(artifact["sections"][0]["body"], "model body")
+        self.assertIn("Operator Checklist", artifact["content_markdown"])
+
 
 class LearningAgentTests(unittest.TestCase):
     def test_extract_learning_asset_contains_prompt_fields(self):
@@ -55,6 +81,22 @@ class LearningAgentTests(unittest.TestCase):
         self.assertEqual(learning["prompt_key"], "delivery_agent.fulfillment_markdown")
         self.assertTrue(learning["prompt_version"].startswith("v"))
         self.assertGreater(learning["eval_score"], 70)
+
+    def test_extract_learning_asset_refines_prompt_body_when_model_available(self):
+        class _RouterStub:
+            enabled = True
+
+            def generate_text(self, **kwargs):
+                return {"ok": True, "text": '{"prompt_body":"Refined prompt body from model."}'}
+
+        agent = LearningAgent(router=_RouterStub())
+        learning = agent.extract(
+            order={"id": 1},
+            delivery_artifact={"artifact_type": "weekly_market_hole_brief", "sections": [], "checklist": [], "confidence": 0.7},
+            intake_summary={"primary_decision": "pricing", "desired_outcome": "clarity"},
+            prompt_key="delivery_agent.fulfillment_markdown",
+        )
+        self.assertEqual(learning["prompt_body"], "Refined prompt body from model.")
 
 
 @unittest.skipIf(fulfillment_assembly.StateGraph is None, "langgraph is not installed")

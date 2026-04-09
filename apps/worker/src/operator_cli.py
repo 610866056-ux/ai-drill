@@ -63,6 +63,8 @@ def main() -> None:
     improve_cmd = subparsers.add_parser("run-improvement", help="Run improvement loop workflow")
     improve_cmd.add_argument("--window-days", type=int, default=None, help="Metrics/eval lookback window")
     improve_cmd.add_argument("--skip-persist", action="store_true", help="Skip prompt promotion writes")
+    improve_cmd.add_argument("--auto-rollback", action="store_const", const=True, default=None, dest="auto_rollback")
+    improve_cmd.add_argument("--no-auto-rollback", action="store_const", const=False, dest="auto_rollback")
 
     rollback_cmd = subparsers.add_parser("rollback-prompt", help="Rollback active prompt version")
     rollback_cmd.add_argument("--prompt-key", type=str, required=True, help="Prompt key to rollback")
@@ -230,12 +232,15 @@ def main() -> None:
             settings=settings,
             window_days=args.window_days,
             skip_persist=args.skip_persist,
+            auto_rollback=args.auto_rollback,
         )
         print(json.dumps({
             "window_days": result.get("window_days"),
             "recommendation_count": len(result.get("promotion_recommendations", [])),
             "rejected_count": len(result.get("rejected_promotions", [])),
             "applied_count": len(result.get("applied_promotions", [])),
+            "rollback_candidate_count": len(result.get("rollback_candidates", [])),
+            "rollback_applied_count": len(result.get("applied_rollbacks", [])),
             "model_summary": result.get("model_summary", ""),
             "warnings": result.get("warnings", []),
             "notification": result.get("notification"),

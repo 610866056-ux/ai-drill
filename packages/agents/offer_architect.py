@@ -1,9 +1,14 @@
 from typing import Any
 
 from packages.agents.models import OfferDraft, PricingTier
+from packages.llm.json_utils import parse_json_dict
+from packages.llm.router import LiteLLMRouter
 
 
 class OfferArchitectAgent:
+    def __init__(self, router: LiteLLMRouter | None = None):
+        self.router = router
+
     def generate(self, opportunity: dict[str, Any], niche: str) -> dict[str, Any]:
         opportunity_id = opportunity.get("id")
         opportunity_title = opportunity.get("title", "Opportunity Sprint")
@@ -73,7 +78,12 @@ class OfferArchitectAgent:
                 "Package final report and reuse template snippets.",
             ],
         )
-        return draft.model_dump(mode="json")
+        baseline = draft.model_dump(mode="json")
+        return self._model_enhance(
+            baseline=baseline,
+            opportunity=opportunity,
+            niche=niche,
+        )
 
     def _build_offer_name(self, opportunity_title: str) -> str:
         base = opportunity_title.replace("Sprint for", "Sprint").strip()
@@ -93,3 +103,87 @@ class OfferArchitectAgent:
         if "response" in pain_statement.lower() or "review" in pain_statement.lower():
             return "Build a repeatable complaint-response prioritization loop."
         return "Compress noisy market signals into one weekly decision packet."
+
+    def _model_enhance(
+        self,
+        baseline: dict[str, Any],
+        opportunity: dict[str, Any],
+        niche: str,
+    ) -> dict[str, Any]:
+        if not self.router or not self.router.enabled:
+            return baseline
+
+        response = self.router.generate_text(
+            system_prompt=(
+                "You are a B2B productized-service architect. Return valid JSON only. "
+                "Preserve concise language and pragmatic scope."
+            ),
+            user_prompt=(
+                "Improve this offer draft while keeping fields practical and sellable.\n"
+                f"Opportunity: {opportunity}\n"
+                f"Niche: {niche}\n"
+                f"Baseline draft: {baseline}\n\n"
+                "Return JSON with optional keys:\n"
+                "offer_name, icp, narrow_use_case, promise, scope, exclusions, cta,\n"
+                "landing_page_copy (headline/subheadline/proof/cta),\n"
+                "diagnostic_form (list of question/type),\n"
+                "fulfillment_checklist (list of strings).\n"
+                "Do not include markdown fences."
+            ),
+            max_tokens=700,
+            temperature=0.2,
+        )
+        if not response.get("ok"):
+            return baseline
+
+        payload = parse_json_dict(response.get("text", ""))
+        if not payload:
+            return baseline
+
+        merged = dict(baseline)
+        for key in [
+            "offer_name",
+            "icp",
+            "narrow_use_case",
+            "promise",
+            "scope",
+            "exclusions",
+            "cta",
+        ]:
+            value = payload.get(key)
+            if isinstance(value, str) and value.strip():
+                merged[key] = value.strip()
+
+        landing = payload.get("landing_page_copy")
+        if isinstance(landing, dict):
+            current = dict(merged.get("landing_page_copy", {}))
+            for key in ["headline", "subheadline", "proof", "cta"]:
+                value = landing.get(key)
+                if isinstance(value, str) and value.strip():
+                    current[key] = value.strip()
+            merged["landing_page_copy"] = current
+
+        diagnostic_form = payload.get("diagnostic_form")
+        if isinstance(diagnostic_form, list) and diagnostic_form:
+            normalized: list[dict[str, str]] = []
+            for row in diagnostic_form[:6]:
+                if not isinstance(row, dict):
+                    continue
+                question = str(row.get("question", "")).strip()
+                qtype = str(row.get("type", "short_text")).strip() or "short_text"
+                if question:
+                    normalized.append({"question": question, "type": qtype})
+            if normalized:
+                merged["diagnostic_form"] = normalized
+
+        checklist = payload.get("fulfillment_checklist")
+        if isinstance(checklist, list) and checklist:
+            normalized_checklist = [str(item).strip() for item in checklist if str(item).strip()]
+            if normalized_checklist:
+                merged["fulfillment_checklist"] = normalized_checklist[:8]
+
+        try:
+            validated = OfferDraft(**merged)
+            return validated.model_dump(mode="json")
+        except Exception:
+            return baseline

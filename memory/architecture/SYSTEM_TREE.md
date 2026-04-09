@@ -43,10 +43,14 @@ AI Drill Core System
 ?? Fulfillment pipeline
 ?  ?? Delivery Agent
 ?  ?? Learning Agent
+?? Model-routed generation layer
+?  ?? LiteLLM router (optional, per-agent toggles)
+?  ?? Structured JSON parse + fallback validation
 ?? Improvement pipeline
 ?  ?? Prompt promotion policy
 ?  ?? Improvement Loop workflow
 ?  ?? Prompt promotion event log + rollback controls
+?  ?? Auto rollback evaluator (active-vs-previous score drop)
 ?  ?? Optional model-routed summary via LiteLLM router
 ?? Ops & Monitoring
 ?  ?? Dashboard snapshot
@@ -61,5 +65,7 @@ AI Drill Core System
 - Discovery/Offer/Fulfillment keep deterministic core behavior with optional notification hooks.
 - Improvement loop can run dry (`skip_persist`) or apply guarded prompt promotions to `prompt_versions.metadata`.
 - Promotion changes are auditable via `prompt_promotion_events`, with rollback endpoints in API/CLI.
+- Auto rollback can be enabled to revert degraded active prompts when score-drop guardrails are exceeded.
 - LiteLLM routing is gated by env flags and API key; fallback summary remains deterministic.
+- Offer/Outreach/Delivery/Learning agents now support model-routed enhancement with deterministic fallback.
 - n8n workflows orchestrate periodic API calls for discovery, offer forge, fulfillment, and improvement batches.

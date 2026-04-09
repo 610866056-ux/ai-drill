@@ -84,6 +84,7 @@ class ImprovementLoopWorkflowTests(unittest.TestCase):
                 "eval_count": 3,
             }
         ]
+        repo.get_auto_rollback_candidates.return_value = []
         mock_repo_cls.return_value = repo
 
         result = improvement_loop.run_improvement_loop_workflow(
@@ -96,6 +97,8 @@ class ImprovementLoopWorkflowTests(unittest.TestCase):
         self.assertEqual(len(result["promotion_recommendations"]), 1)
         self.assertIn("rejected_promotions", result)
         self.assertEqual(len(result["applied_promotions"]), 0)
+        self.assertEqual(result["rollback_candidates"], [])
+        self.assertEqual(result["applied_rollbacks"], [])
         self.assertIn("Improvement loop persistence skipped by request.", result["warnings"])
         repo.promote_prompt_version.assert_not_called()
 
@@ -114,6 +117,7 @@ class ImprovementLoopWorkflowTests(unittest.TestCase):
                 "eval_count": 4,
             }
         ]
+        repo.get_auto_rollback_candidates.return_value = []
         repo.promote_prompt_version.return_value = {
             "id": 9,
             "prompt_key": "offer_architect.draft",
@@ -130,6 +134,38 @@ class ImprovementLoopWorkflowTests(unittest.TestCase):
         self.assertEqual(len(result["promotion_recommendations"]), 1)
         self.assertEqual(len(result["applied_promotions"]), 1)
         repo.promote_prompt_version.assert_called_once()
+
+    @patch("packages.graph.improvement_loop.OpportunityRepository")
+    def test_run_improvement_applies_auto_rollback_when_enabled(self, mock_repo_cls):
+        repo = MagicMock()
+        repo.get_dashboard_snapshot.return_value = {"pipeline": {}, "weekly": {}}
+        repo.get_recent_eval_summary.return_value = []
+        repo.get_prompt_promotion_candidates.return_value = []
+        repo.get_auto_rollback_candidates.return_value = [
+            {
+                "prompt_key": "delivery_agent.fulfillment_markdown",
+                "active_prompt_version_id": 12,
+                "previous_prompt_version_id": 10,
+                "score_drop": 6.5,
+            }
+        ]
+        repo.rollback_prompt_promotion.return_value = {
+            "id": 10,
+            "prompt_key": "delivery_agent.fulfillment_markdown",
+            "previous_active_prompt_version_id": 12,
+        }
+        mock_repo_cls.return_value = repo
+
+        result = improvement_loop.run_improvement_loop_workflow(
+            settings=Settings(enable_model_routing=False),
+            window_days=14,
+            skip_persist=False,
+            auto_rollback=True,
+        )
+
+        self.assertEqual(len(result["rollback_candidates"]), 1)
+        self.assertEqual(len(result["applied_rollbacks"]), 1)
+        repo.rollback_prompt_promotion.assert_called_once()
 
 
 if __name__ == "__main__":

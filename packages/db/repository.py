@@ -716,6 +716,98 @@ class OpportunityRepository:
                     )
                 return [dict(row) for row in cur.fetchall()]
 
+    def get_auto_rollback_candidates(
+        self,
+        window_days: int,
+        max_allowed_score_drop: float,
+        min_eval_samples: int,
+    ) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            with conn.cursor(row_factory=psycopg.rows.dict_row) as cur:
+                cur.execute(
+                    """
+                    WITH active_prompts AS (
+                        SELECT
+                            pv.id AS active_prompt_version_id,
+                            pv.prompt_key,
+                            pv.version AS active_version
+                        FROM prompt_versions pv
+                        WHERE COALESCE(pv.metadata->>'status', 'candidate') = 'active'
+                    ),
+                    latest_promotion AS (
+                        SELECT DISTINCT ON (ppe.prompt_key)
+                            ppe.prompt_key,
+                            ppe.from_prompt_version_id AS previous_prompt_version_id,
+                            ppe.to_prompt_version_id AS promoted_prompt_version_id,
+                            ppe.created_at AS promoted_at
+                        FROM prompt_promotion_events ppe
+                        WHERE ppe.decision = 'promoted'
+                        ORDER BY ppe.prompt_key, ppe.created_at DESC
+                    ),
+                    pairs AS (
+                        SELECT
+                            ap.prompt_key,
+                            ap.active_prompt_version_id,
+                            ap.active_version,
+                            lp.previous_prompt_version_id,
+                            lp.promoted_at
+                        FROM active_prompts ap
+                        JOIN latest_promotion lp
+                            ON lp.prompt_key = ap.prompt_key
+                           AND lp.promoted_prompt_version_id = ap.active_prompt_version_id
+                        WHERE lp.previous_prompt_version_id IS NOT NULL
+                    ),
+                    active_metrics AS (
+                        SELECT
+                            p.prompt_key,
+                            COUNT(er.id)::int AS active_eval_count,
+                            ROUND(COALESCE(AVG(er.score), 0)::numeric, 2) AS active_avg_score
+                        FROM pairs p
+                        LEFT JOIN eval_results er
+                            ON er.prompt_version_id = p.active_prompt_version_id
+                           AND er.created_at >= NOW() - make_interval(days => %s)
+                        GROUP BY p.prompt_key
+                    ),
+                    previous_metrics AS (
+                        SELECT
+                            p.prompt_key,
+                            COUNT(er.id)::int AS previous_eval_count,
+                            ROUND(COALESCE(AVG(er.score), 0)::numeric, 2) AS previous_avg_score
+                        FROM pairs p
+                        LEFT JOIN eval_results er
+                            ON er.prompt_version_id = p.previous_prompt_version_id
+                           AND er.created_at >= NOW() - make_interval(days => %s)
+                        GROUP BY p.prompt_key
+                    )
+                    SELECT
+                        p.prompt_key,
+                        p.active_prompt_version_id,
+                        p.active_version,
+                        p.previous_prompt_version_id,
+                        p.promoted_at,
+                        am.active_eval_count,
+                        am.active_avg_score,
+                        pm.previous_eval_count,
+                        pm.previous_avg_score,
+                        ROUND((pm.previous_avg_score - am.active_avg_score)::numeric, 2) AS score_drop
+                    FROM pairs p
+                    JOIN active_metrics am ON am.prompt_key = p.prompt_key
+                    JOIN previous_metrics pm ON pm.prompt_key = p.prompt_key
+                    WHERE am.active_eval_count >= %s
+                      AND pm.previous_eval_count >= %s
+                      AND (pm.previous_avg_score - am.active_avg_score) >= %s
+                    ORDER BY score_drop DESC, p.promoted_at DESC
+                    """,
+                    (
+                        window_days,
+                        window_days,
+                        min_eval_samples,
+                        min_eval_samples,
+                        max_allowed_score_drop,
+                    ),
+                )
+                return [dict(row) for row in cur.fetchall()]
+
     def rollback_prompt_promotion(
         self,
         prompt_key: str,

@@ -4,6 +4,7 @@ from typing import Any, TypedDict
 from packages.agents import DeliveryAgent, LearningAgent
 from packages.config.settings import Settings
 from packages.db.repository import DatabaseUnavailableError, OpportunityRepository
+from packages.llm.router import LiteLLMRouter
 from packages.observability.langfuse_tracing import WorkflowTracer, build_workflow_tracer
 from packages.ops.notifications import notify_event
 
@@ -116,7 +117,7 @@ def _build_graph(settings: Settings):
     builder.add_node("parse_intake", _wrap_traced("parse_intake", _parse_intake_node))
     builder.add_node("plan_tasks", _wrap_traced("plan_tasks", _plan_tasks_node))
     builder.add_node("retrieve_assets", _wrap_traced("retrieve_assets", _retrieve_assets_node(settings)))
-    builder.add_node("draft_delivery", _wrap_traced("draft_delivery", _draft_delivery_node))
+    builder.add_node("draft_delivery", _wrap_traced("draft_delivery", _draft_delivery_node(settings)))
     builder.add_node("persist_delivery", _wrap_traced("persist_delivery", _persist_delivery_node(settings)))
     builder.add_node("learn", _wrap_traced("learn", _learn_node(settings)))
     builder.add_node("prepare_review", _wrap_traced("prepare_review", _prepare_review_node))
@@ -289,16 +290,21 @@ def _retrieve_assets_node(settings: Settings):
     return _inner
 
 
-def _draft_delivery_node(state: FulfillmentAssemblyState) -> dict[str, Any]:
-    agent = DeliveryAgent()
-    artifact = agent.generate(
-        order=state.get("order", {}),
-        intake_summary=state.get("intake_summary", {}),
-        task_graph=state.get("task_graph", []),
-        retrieved_assets=state.get("retrieved_assets", {}),
-        artifact_type=state.get("artifact_type", "weekly_market_hole_brief"),
-    )
-    return {"delivery_artifact": artifact}
+def _draft_delivery_node(settings: Settings):
+    router = LiteLLMRouter(settings) if settings.model_route_delivery else None
+    agent = DeliveryAgent(router=router)
+
+    def _inner(state: FulfillmentAssemblyState) -> dict[str, Any]:
+        artifact = agent.generate(
+            order=state.get("order", {}),
+            intake_summary=state.get("intake_summary", {}),
+            task_graph=state.get("task_graph", []),
+            retrieved_assets=state.get("retrieved_assets", {}),
+            artifact_type=state.get("artifact_type", "weekly_market_hole_brief"),
+        )
+        return {"delivery_artifact": artifact}
+
+    return _inner
 
 
 def _persist_delivery_node(settings: Settings):
@@ -335,6 +341,8 @@ def _persist_delivery_node(settings: Settings):
 
 def _learn_node(settings: Settings):
     repo = OpportunityRepository(settings)
+    router = LiteLLMRouter(settings) if settings.model_route_learning else None
+    learning_agent = LearningAgent(router=router)
 
     def _inner(state: FulfillmentAssemblyState) -> dict[str, Any]:
         warnings = list(state.get("warnings", []))
@@ -349,7 +357,7 @@ def _learn_node(settings: Settings):
                 "persisted_eval_result_id": None,
             }
 
-        learning = LearningAgent().extract(
+        learning = learning_agent.extract(
             order=order,
             delivery_artifact=artifact,
             intake_summary=state.get("intake_summary", {}),

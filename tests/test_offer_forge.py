@@ -24,6 +24,26 @@ class OfferArchitectTests(unittest.TestCase):
         self.assertGreaterEqual(len(draft["pricing_ladder"]), 3)
         self.assertIn("headline", draft["landing_page_copy"])
 
+    def test_generate_offer_draft_uses_model_enhancement_when_available(self):
+        class _RouterStub:
+            enabled = True
+
+            def generate_text(self, **kwargs):
+                return {
+                    "ok": True,
+                    "text": (
+                        '{"offer_name":"Clarity Sprint Pro","landing_page_copy":{"headline":"Ship certainty weekly"}}'
+                    ),
+                }
+
+        agent = OfferArchitectAgent(router=_RouterStub())
+        draft = agent.generate(
+            opportunity={"id": 1, "title": "Pricing confusion sprint", "pain_statement": "pricing unclear"},
+            niche="local business customer-review intelligence",
+        )
+        self.assertEqual(draft["offer_name"], "Clarity Sprint Pro")
+        self.assertEqual(draft["landing_page_copy"]["headline"], "Ship certainty weekly")
+
 
 class OutreachAgentTests(unittest.TestCase):
     def test_generate_outreach_asset(self):
@@ -41,6 +61,33 @@ class OutreachAgentTests(unittest.TestCase):
         self.assertEqual(outreach["channel"], "email")
         self.assertEqual(outreach["offer_name"], "Decision Clarity Sprint")
         self.assertGreaterEqual(len(outreach["messages"]), 3)
+
+    def test_generate_outreach_asset_uses_model_enhancement_when_available(self):
+        class _RouterStub:
+            enabled = True
+
+            def generate_text(self, **kwargs):
+                return {
+                    "ok": True,
+                    "text": (
+                        '{"messages":[{"step":"touch_1","timing":"day_0","subject":"custom","body":"hello"}],'
+                        '"lead_profile":"custom profile"}'
+                    ),
+                }
+
+        agent = OutreachAgent(router=_RouterStub())
+        outreach = agent.generate(
+            offer_draft={
+                "opportunity_id": 5,
+                "offer_name": "Decision Clarity Sprint",
+                "icp": "Owner-led local teams",
+                "promise": "Ship certainty weekly.",
+                "cta": "Book a diagnostic",
+            },
+            channel="email",
+        )
+        self.assertEqual(outreach["lead_profile"], "custom profile")
+        self.assertEqual(outreach["messages"][0]["subject"], "custom")
 
 
 @unittest.skipIf(offer_forge.StateGraph is None, "langgraph is not installed")

@@ -18,12 +18,15 @@ except ImportError:  # pragma: no cover
 class ImprovementLoopState(TypedDict, total=False):
     window_days: int
     skip_persist: bool
+    auto_rollback: bool
     dashboard_snapshot: dict[str, Any]
     eval_summary: list[dict[str, Any]]
     promotion_candidates: list[dict[str, Any]]
     promotion_recommendations: list[dict[str, Any]]
     rejected_promotions: list[dict[str, Any]]
     applied_promotions: list[dict[str, Any]]
+    rollback_candidates: list[dict[str, Any]]
+    applied_rollbacks: list[dict[str, Any]]
     model_summary: str
     warnings: list[str]
     review_packet: dict[str, Any]
@@ -34,6 +37,7 @@ def run_improvement_loop_workflow(
     settings: Settings,
     window_days: int | None = None,
     skip_persist: bool = False,
+    auto_rollback: bool | None = None,
 ) -> dict[str, Any]:
     if StateGraph is None:  # pragma: no cover
         raise RuntimeError("langgraph is not installed. Add it to your environment to run workflows.")
@@ -41,9 +45,12 @@ def run_improvement_loop_workflow(
     resolved_window_days = window_days or settings.improvement_window_days
     resolved_window_days = max(1, min(resolved_window_days, 90))
 
+    resolved_auto_rollback = settings.improvement_auto_rollback_enabled if auto_rollback is None else bool(auto_rollback)
+
     input_payload = {
         "window_days": resolved_window_days,
         "skip_persist": skip_persist,
+        "auto_rollback": resolved_auto_rollback,
     }
     tracer = build_workflow_tracer(
         settings=settings,
@@ -56,6 +63,7 @@ def run_improvement_loop_workflow(
         {
             "window_days": resolved_window_days,
             "skip_persist": skip_persist,
+            "auto_rollback": resolved_auto_rollback,
             "warnings": [],
             "tracer": tracer,
         }
@@ -72,6 +80,8 @@ def run_improvement_loop_workflow(
                 "recommendation_count": len(final_state.get("promotion_recommendations", [])),
                 "rejected_count": len(final_state.get("rejected_promotions", [])),
                 "applied_count": len(final_state.get("applied_promotions", [])),
+                "rollback_candidate_count": len(final_state.get("rollback_candidates", [])),
+                "rollback_applied_count": len(final_state.get("applied_rollbacks", [])),
                 "warnings": warnings,
             },
         )
@@ -84,6 +94,8 @@ def run_improvement_loop_workflow(
             "recommendation_count": len(final_state.get("promotion_recommendations", [])),
             "rejected_count": len(final_state.get("rejected_promotions", [])),
             "applied_count": len(final_state.get("applied_promotions", [])),
+            "rollback_candidate_count": len(final_state.get("rollback_candidates", [])),
+            "rollback_applied_count": len(final_state.get("applied_rollbacks", [])),
             "warnings": warnings,
             "notification": notification,
         }
@@ -97,6 +109,8 @@ def run_improvement_loop_workflow(
         "promotion_recommendations": final_state.get("promotion_recommendations", []),
         "rejected_promotions": final_state.get("rejected_promotions", []),
         "applied_promotions": final_state.get("applied_promotions", []),
+        "rollback_candidates": final_state.get("rollback_candidates", []),
+        "applied_rollbacks": final_state.get("applied_rollbacks", []),
         "model_summary": final_state.get("model_summary", ""),
         "review_packet": final_state.get("review_packet", {}),
         "warnings": warnings,
@@ -110,13 +124,15 @@ def _build_graph(settings: Settings):
     builder.add_node("load_candidates", _wrap_traced("load_candidates", _load_candidates_node(settings)))
     builder.add_node("evaluate", _wrap_traced("evaluate", _evaluate_node(settings)))
     builder.add_node("apply_promotions", _wrap_traced("apply_promotions", _apply_promotions_node(settings)))
+    builder.add_node("evaluate_rollbacks", _wrap_traced("evaluate_rollbacks", _evaluate_rollbacks_node(settings)))
     builder.add_node("prepare_review", _wrap_traced("prepare_review", _prepare_review_node))
 
     builder.add_edge(START, "collect_metrics")
     builder.add_edge("collect_metrics", "load_candidates")
     builder.add_edge("load_candidates", "evaluate")
     builder.add_edge("evaluate", "apply_promotions")
-    builder.add_edge("apply_promotions", "prepare_review")
+    builder.add_edge("apply_promotions", "evaluate_rollbacks")
+    builder.add_edge("evaluate_rollbacks", "prepare_review")
     builder.add_edge("prepare_review", END)
     return builder.compile()
 
@@ -287,18 +303,88 @@ def _apply_promotions_node(settings: Settings):
     return _inner
 
 
+def _evaluate_rollbacks_node(settings: Settings):
+    repo = OpportunityRepository(settings)
+
+    def _inner(state: ImprovementLoopState) -> dict[str, Any]:
+        warnings = list(state.get("warnings", []))
+        if not state.get("auto_rollback", settings.improvement_auto_rollback_enabled):
+            return {"rollback_candidates": [], "applied_rollbacks": [], "warnings": warnings}
+
+        window_days = int(state.get("window_days", settings.improvement_window_days))
+        try:
+            candidates = repo.get_auto_rollback_candidates(
+                window_days=window_days,
+                max_allowed_score_drop=settings.improvement_max_allowed_score_drop,
+                min_eval_samples=settings.improvement_auto_rollback_min_samples,
+            )
+        except DatabaseUnavailableError as exc:
+            warnings.append(f"Rollback candidates unavailable: {exc}")
+            return {"rollback_candidates": [], "applied_rollbacks": [], "warnings": warnings}
+
+        if state.get("skip_persist", False):
+            warnings.append("Auto rollback evaluation completed (persistence skipped by request).")
+            return {"rollback_candidates": candidates, "applied_rollbacks": [], "warnings": warnings}
+
+        applied: list[dict[str, Any]] = []
+        for candidate in candidates:
+            prompt_key = str(candidate.get("prompt_key", ""))
+            target_version = candidate.get("previous_prompt_version_id")
+            if not prompt_key or not target_version:
+                continue
+            try:
+                restored = repo.rollback_prompt_promotion(
+                    prompt_key=prompt_key,
+                    to_prompt_version_id=int(target_version),
+                    reason=(
+                        "auto rollback: score_drop "
+                        f"{candidate.get('score_drop')} exceeds threshold "
+                        f"{settings.improvement_max_allowed_score_drop}"
+                    ),
+                )
+            except DatabaseUnavailableError as exc:
+                warnings.append(f"Auto rollback skipped due to database error: {exc}")
+                continue
+            if restored:
+                applied.append(
+                    {
+                        "prompt_key": restored.get("prompt_key"),
+                        "restored_prompt_version_id": restored.get("id"),
+                        "previous_active_prompt_version_id": restored.get("previous_active_prompt_version_id"),
+                        "score_drop": candidate.get("score_drop"),
+                    }
+                )
+
+        if candidates and not applied:
+            warnings.append("Rollback candidates detected but no auto rollback was applied.")
+
+        return {
+            "rollback_candidates": candidates,
+            "applied_rollbacks": applied,
+            "warnings": warnings,
+        }
+
+    return _inner
+
+
 def _prepare_review_node(state: ImprovementLoopState) -> dict[str, Any]:
     recommendations = state.get("promotion_recommendations", [])
     rejected = state.get("rejected_promotions", [])
     applied = state.get("applied_promotions", [])
+    rollback_candidates = state.get("rollback_candidates", [])
+    applied_rollbacks = state.get("applied_rollbacks", [])
     review_packet = {
         "approval_required": True,
         "checkpoint": "update scoring weights and prompts",
         "recommendation_count": len(recommendations),
         "rejected_count": len(rejected),
         "applied_count": len(applied),
+        "rollback_candidate_count": len(rollback_candidates),
+        "rollback_applied_count": len(applied_rollbacks),
         "top_recommendations": recommendations[:5],
         "rejected_candidates": rejected[:5],
+        "top_rollback_candidates": rollback_candidates[:5],
+        "applied_rollbacks": applied_rollbacks[:5],
         "model_summary": state.get("model_summary", ""),
     }
     return {"review_packet": review_packet}

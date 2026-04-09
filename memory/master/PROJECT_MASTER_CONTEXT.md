@@ -33,8 +33,8 @@ Sell certainty, not generic AI services.
 - Python environment strategy is `venv` first
 
 ## Status snapshot (2026-04-09)
-- Branch: `main`
-- Phase target in progress: Blueprint Phase 6 hardening (guardrails + rollback controls)
+- Branch: `codex/phase6-hardening-and-ops`
+- Phase target in progress: Blueprint Phase 7 (model-routed core generation + auto rollback guardrails)
 - API and CLI are runnable
 - LangGraph flows now include hole-discovery, offer-forge, fulfillment-assembly, improvement-loop
 - Memory tree expanded with architecture/decision/workflow/changelog docs
@@ -109,22 +109,31 @@ Sell certainty, not generic AI services.
 - weekly n8n template for improvement loop batch
 - Phase 6 tests added and passing
 
+### Phase 10 - Blueprint Phase 7 (completed in feature branch)
+- model-routed enhancement path added for Offer Architect, Outreach, Delivery, and Learning agents
+- deterministic fallback retained when model routing is disabled/unavailable
+- improvement loop now supports auto-rollback evaluation and optional execution
+- rollback candidates are scored by active-vs-previous eval drop thresholds
+- API/CLI support `auto_rollback` control for improvement loop runs
+- Phase 7 tests added and passing
+
 ## Current capabilities
 - discover and rank opportunities from public-signal-like inputs
 - generate offers and outreach assets from approved opportunities
 - assemble fulfillment drafts and extract reusable learning assets
 - monitor pipeline and KPI snapshots
 - run improvement loop with recommendation + optional prompt promotion writeback
-- optionally use model routing for improvement summary when enabled
+- optionally use model routing for core generation and improvement summary when enabled
+- detect degraded active prompts and auto-rollback when policy thresholds are exceeded
 
 ## Open gaps against full blueprint
-- core agent generation path is still mostly deterministic/template-based
+- model-routed generation is enhancement-oriented; no strict structured eval harness for every agent yet
 - prompt promotion guardrails are threshold-based and global; segment-specific regression checks are still missing
 - notification routing currently webhook-only (no native Slack/Telegram adapters yet)
 - client portal and billing automation not started
 
 ## Current next step
-Blueprint Phase 7: model-routed generation for core agents + stronger eval guardrails and rollback policy.
+Blueprint Phase 8: deeper retrieval integration (Qdrant-backed context memory) + Docling ingestion path.
 
 ## Memory index
 - Architecture tree: `memory/architecture/SYSTEM_TREE.md`
@@ -134,12 +143,14 @@ Blueprint Phase 7: model-routed generation for core agents + stronger eval guard
 - `memory/workflows/WORKFLOW_FULFILLMENT_ASSEMBLY_PHASE4.md`
 - `memory/workflows/WORKFLOW_OPS_AUTOMATION_PHASE5.md`
 - `memory/workflows/WORKFLOW_IMPROVEMENT_LOOP_PHASE6.md`
+- `memory/workflows/WORKFLOW_PHASE7_MODEL_ROUTED_GENERATION.md`
 - Decision records:
 - `memory/decisions/ADR-0001-PHASE2-AGENT-BOUNDARIES.md`
 - `memory/decisions/ADR-0002-PHASE3-OFFER-FORGE.md`
 - `memory/decisions/ADR-0003-PHASE4-FULFILLMENT-LEARNING.md`
 - `memory/decisions/ADR-0004-PHASE5-OPS-AUTOMATION.md`
 - `memory/decisions/ADR-0005-PHASE6-IMPROVEMENT-LOOP.md`
+- `memory/decisions/ADR-0006-PHASE7-MODEL-ROUTED-GENERATION.md`
 - Changelog records:
 - `memory/changelog/2026-04-08_PHASE2_UPDATE.md`
 - `memory/changelog/2026-04-09_PHASE25_SCOUT_ADAPTERS_UPDATE.md`
@@ -147,3 +158,4 @@ Blueprint Phase 7: model-routed generation for core agents + stronger eval guard
 - `memory/changelog/2026-04-09_PHASE4_FULFILLMENT_LEARNING_UPDATE.md`
 - `memory/changelog/2026-04-09_PHASE5_OPS_AUTOMATION_UPDATE.md`
 - `memory/changelog/2026-04-09_PHASE6_IMPROVEMENT_LOOP_UPDATE.md`
+- `memory/changelog/2026-04-09_PHASE7_MODEL_ROUTED_UPDATE.md`
