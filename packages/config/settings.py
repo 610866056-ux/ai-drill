@@ -80,13 +80,21 @@ class Settings(BaseModel):
     scout_enable_rss_adapter: bool = _as_bool(os.getenv("SCOUT_ENABLE_RSS_ADAPTER"), True)
     scout_enable_reddit_adapter: bool = _as_bool(os.getenv("SCOUT_ENABLE_REDDIT_ADAPTER"), True)
     scout_enable_hn_api_adapter: bool = _as_bool(os.getenv("SCOUT_ENABLE_HN_API_ADAPTER"), True)
+    scout_enable_v2ex_adapter: bool = _as_bool(os.getenv("SCOUT_ENABLE_V2EX_ADAPTER"), True)
+    scout_min_relevance_score: float = float(os.getenv("SCOUT_MIN_RELEVANCE_SCORE", "18"))
     scout_reddit_subreddits: list[str] = _as_csv(
         os.getenv("SCOUT_REDDIT_SUBREDDITS"),
         ["smallbusiness"],
     )
     scout_rss_urls: list[str] = _as_csv(
         os.getenv("SCOUT_RSS_URLS"),
-        ["https://hnrss.org/frontpage"],
+        [
+            "https://hnrss.org/frontpage",
+            "https://www.v2ex.com/index.xml",
+            "https://36kr.com/feed",
+            "https://sspai.com/feed",
+            "https://www.infoq.cn/feed",
+        ],
     )
 
     judge_weight_frequency: float = float(os.getenv("JUDGE_WEIGHT_FREQUENCY", "0.24"))
@@ -127,11 +135,13 @@ class Settings(BaseModel):
             "enable_rss_adapter": self.scout_enable_rss_adapter,
             "enable_reddit_adapter": self.scout_enable_reddit_adapter,
             "enable_hn_api_adapter": self.scout_enable_hn_api_adapter,
+            "enable_v2ex_adapter": self.scout_enable_v2ex_adapter,
             "reddit_subreddits": self.scout_reddit_subreddits,
             "rss_urls": self.scout_rss_urls,
             "adapter_retries": self.scout_adapter_retries,
             "retry_backoff_seconds": self.scout_retry_backoff_seconds,
             "retry_on_empty": self.scout_retry_on_empty,
+            "min_relevance_score": self.scout_min_relevance_score,
         }
 
 

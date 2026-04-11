@@ -14,6 +14,8 @@ class MarketSignal(BaseModel):
     niche: str
     collected_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
     tags: list[str] = Field(default_factory=list)
+    relevance_score: float = 0.0
+    filter_reason: str = ""
     source_metadata: dict = Field(default_factory=dict)
 
 

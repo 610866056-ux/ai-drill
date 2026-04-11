@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import MagicMock, patch
 
 from packages.config.settings import Settings
 from packages.delivery.brief import build_weekly_market_hole_brief
@@ -59,6 +60,30 @@ class HoleDiscoveryWorkflowTests(unittest.TestCase):
         self.assertIn("Top Complaints", brief)
         self.assertIn("3 Recommended Actions", brief)
         self.assertIn("Ready-to-Use Execution Asset", brief)
+
+    @patch("packages.graph.hole_discovery.OpportunityRepository")
+    def test_persist_node_surfaces_24h_dedupe_warning(self, mock_repo_cls):
+        repo = MagicMock()
+        repo.save_discovery_run.return_value = {
+            "opportunity_ids": [],
+            "deduped_existing_opportunity_ids": [5, 7],
+        }
+        mock_repo_cls.return_value = repo
+
+        node = hole_discovery._persist_node(settings=Settings(), skip_persist=False)
+        payload = node(
+            {
+                "niche": "customer reviews",
+                "deduped_signals": [],
+                "clusters": [],
+                "opportunities": [],
+                "warnings": [],
+            }
+        )
+
+        self.assertEqual(payload["persisted_opportunity_ids"], [])
+        self.assertEqual(payload["deduped_existing_opportunity_ids"], [5, 7])
+        self.assertIn("24h dedupe skipped duplicate opportunities", " ".join(payload["warnings"]))
 
 
 if __name__ == "__main__":

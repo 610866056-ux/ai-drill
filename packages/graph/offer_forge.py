@@ -26,6 +26,7 @@ class OfferForgeState(TypedDict, total=False):
     offer_eval: dict[str, Any]
     persisted_offer_id: int | None
     persisted_campaign_id: int | None
+    persisted_lead_id: int | None
     persisted_eval_result_id: int | None
     review_packet: dict[str, Any]
     warnings: list[str]
@@ -76,6 +77,7 @@ def run_offer_forge_workflow(
                 "offer_eval_score": final_state.get("offer_eval", {}).get("score"),
                 "persisted_offer_id": final_state.get("persisted_offer_id"),
                 "persisted_campaign_id": final_state.get("persisted_campaign_id"),
+                "persisted_lead_id": final_state.get("persisted_lead_id"),
                 "persisted_eval_result_id": final_state.get("persisted_eval_result_id"),
                 "warnings": warnings,
             },
@@ -88,6 +90,7 @@ def run_offer_forge_workflow(
             "opportunity_id": final_state.get("opportunity", {}).get("id"),
             "persisted_offer_id": final_state.get("persisted_offer_id"),
             "persisted_campaign_id": final_state.get("persisted_campaign_id"),
+            "persisted_lead_id": final_state.get("persisted_lead_id"),
             "persisted_eval_result_id": final_state.get("persisted_eval_result_id"),
             "warnings": warnings,
             "notification": notification,
@@ -100,6 +103,7 @@ def run_offer_forge_workflow(
         "offer_eval": final_state.get("offer_eval", {}),
         "persisted_offer_id": final_state.get("persisted_offer_id"),
         "persisted_campaign_id": final_state.get("persisted_campaign_id"),
+        "persisted_lead_id": final_state.get("persisted_lead_id"),
         "persisted_eval_result_id": final_state.get("persisted_eval_result_id"),
         "review_packet": final_state.get("review_packet", {}),
         "warnings": warnings,
@@ -225,6 +229,7 @@ def _persist_assets_node(settings: Settings):
                 "warnings": warnings,
                 "persisted_offer_id": None,
                 "persisted_campaign_id": None,
+                "persisted_lead_id": None,
                 "persisted_eval_result_id": None,
             }
 
@@ -235,6 +240,7 @@ def _persist_assets_node(settings: Settings):
                 "warnings": warnings,
                 "persisted_offer_id": None,
                 "persisted_campaign_id": None,
+                "persisted_lead_id": None,
                 "persisted_eval_result_id": None,
             }
 
@@ -256,6 +262,7 @@ def _persist_assets_node(settings: Settings):
                         "opportunity_id": opportunity.get("id"),
                         "offer_id": saved.get("offer_id"),
                         "campaign_id": saved.get("campaign_id"),
+                        "lead_id": saved.get("lead_id"),
                         "channel": state.get("outreach_asset", {}).get("channel"),
                         "eval_source": offer_eval.get("source", "unknown"),
                         "eval_gates": offer_eval.get("gates", {}),
@@ -266,6 +273,7 @@ def _persist_assets_node(settings: Settings):
                 "warnings": warnings,
                 "persisted_offer_id": saved["offer_id"],
                 "persisted_campaign_id": saved["campaign_id"],
+                "persisted_lead_id": saved.get("lead_id"),
                 "persisted_eval_result_id": persisted_eval_result_id,
             }
         except DatabaseUnavailableError as exc:
@@ -274,6 +282,7 @@ def _persist_assets_node(settings: Settings):
                 "warnings": warnings,
                 "persisted_offer_id": None,
                 "persisted_campaign_id": None,
+                "persisted_lead_id": None,
                 "persisted_eval_result_id": None,
             }
 

@@ -49,7 +49,15 @@ class DiscoveryRepositoryMixin:
                             signal.get("title", ""),
                             signal.get("text", ""),
                             signal.get("url", ""),
-                            self._to_jsonb({"niche": niche}),
+                            self._to_jsonb(
+                                {
+                                    "niche": niche,
+                                    "source_type": signal.get("source_type", "public_web"),
+                                    "relevance_score": signal.get("relevance_score", 0.0),
+                                    "filter_reason": signal.get("filter_reason", ""),
+                                    "matched_keywords": signal.get("source_metadata", {}).get("matched_keywords", []),
+                                }
+                            ),
                         ),
                     )
 
@@ -81,8 +89,30 @@ class DiscoveryRepositoryMixin:
                     cluster_id_by_key[cluster_key] = int(cur.fetchone()[0])
 
                 inserted_opportunity_ids: list[int] = []
+                deduped_existing_ids: list[int] = []
                 for opportunity in opportunities:
                     cluster_id = cluster_id_by_key.get(opportunity["cluster_key"])
+
+                    # 24-hour dedupe guard:
+                    # avoid inserting a duplicate opportunity for the same niche + cluster_key window.
+                    cur.execute(
+                        """
+                        SELECT o.id
+                        FROM opportunities o
+                        JOIN clusters c ON c.id = o.cluster_id
+                        WHERE o.niche = %s
+                          AND c.cluster_key = %s
+                          AND o.created_at >= NOW() - INTERVAL '24 hours'
+                        ORDER BY o.created_at DESC
+                        LIMIT 1
+                        """,
+                        (niche, opportunity["cluster_key"]),
+                    )
+                    existing = cur.fetchone()
+                    if existing:
+                        deduped_existing_ids.append(int(existing[0]))
+                        continue
+
                     cur.execute(
                         """
                         INSERT INTO opportunities (
@@ -106,7 +136,10 @@ class DiscoveryRepositoryMixin:
 
             conn.commit()
 
-        return {"opportunity_ids": inserted_opportunity_ids}
+        return {
+            "opportunity_ids": inserted_opportunity_ids,
+            "deduped_existing_opportunity_ids": deduped_existing_ids,
+        }
 
     def list_pending_opportunities(self, limit: int = 20) -> list[dict[str, Any]]:
         with self._connect() as conn:
@@ -168,3 +201,80 @@ class DiscoveryRepositoryMixin:
                 )
                 row = cur.fetchone()
         return dict(row) if row else None
+
+    def list_signal_items(self, limit: int = 20, niche: str | None = None) -> list[dict[str, Any]]:
+        resolved_limit = max(1, min(limit, 500))
+        with self._connect() as conn:
+            with conn.cursor(row_factory=psycopg.rows.dict_row) as cur:
+                cur.execute(
+                    """
+                    SELECT
+                        si.id,
+                        ss.name AS source_name,
+                        ss.base_url AS source_url,
+                        ss.source_type,
+                        si.external_id,
+                        si.title,
+                        si.body,
+                        si.url,
+                        si.collected_at,
+                        COALESCE((si.metadata ->> 'niche'), '') AS niche,
+                        COALESCE(NULLIF((si.metadata ->> 'relevance_score'), '')::numeric, 0) AS relevance_score,
+                        COALESCE((si.metadata ->> 'filter_reason'), '') AS filter_reason,
+                        si.metadata
+                    FROM signal_items si
+                    LEFT JOIN signal_sources ss ON ss.id = si.source_id
+                    WHERE (%s::text IS NULL OR (si.metadata ->> 'niche') = %s)
+                    ORDER BY si.collected_at DESC, si.id DESC
+                    LIMIT %s
+                    """,
+                    (niche, niche, resolved_limit),
+                )
+                return [dict(row) for row in cur.fetchall()]
+
+    def list_weekly_pack_candidates(
+        self,
+        window_days: int = 7,
+        niche: str | None = None,
+        limit: int = 3,
+    ) -> list[dict[str, Any]]:
+        resolved_window_days = max(1, min(window_days, 90))
+        resolved_limit = max(1, min(limit, 20))
+        with self._connect() as conn:
+            with conn.cursor(row_factory=psycopg.rows.dict_row) as cur:
+                cur.execute(
+                    """
+                    SELECT
+                        o.id,
+                        o.niche,
+                        o.cluster_id,
+                        o.title,
+                        o.pain_statement,
+                        o.promise,
+                        o.score_total,
+                        o.score_components,
+                        o.status,
+                        o.created_at,
+                        c.cluster_key,
+                        c.label AS cluster_label,
+                        c.evidence AS cluster_evidence
+                    FROM opportunities o
+                    LEFT JOIN clusters c ON c.id = o.cluster_id
+                    WHERE
+                        o.created_at >= NOW() - make_interval(days => %s)
+                        AND (%s::text IS NULL OR o.niche = %s)
+                    ORDER BY
+                        CASE WHEN o.status = 'approved' THEN 0 ELSE 1 END,
+                        o.score_total DESC,
+                        o.created_at DESC
+                    LIMIT %s
+                    """,
+                    (
+                        resolved_window_days,
+                        niche,
+                        niche,
+                        resolved_limit,
+                    ),
+                )
+                rows = [dict(row) for row in cur.fetchall()]
+        return rows

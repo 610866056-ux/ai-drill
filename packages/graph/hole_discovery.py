@@ -33,6 +33,7 @@ class HoleDiscoveryState(TypedDict, total=False):
     synthesizer_report: dict[str, Any]
     judge_report: dict[str, Any]
     persisted_opportunity_ids: list[int]
+    deduped_existing_opportunity_ids: list[int]
     warnings: list[str]
     review_packet: dict[str, Any]
     generated_brief: str
@@ -111,6 +112,7 @@ def run_hole_discovery_workflow(
         "synthesizer_report": final_state.get("synthesizer_report", {}),
         "judge_report": final_state.get("judge_report", {}),
         "persisted_opportunity_ids": final_state.get("persisted_opportunity_ids", []),
+        "deduped_existing_opportunity_ids": final_state.get("deduped_existing_opportunity_ids", []),
         "review_packet": final_state.get("review_packet", {}),
         "generated_brief": final_state.get("generated_brief", ""),
         "warnings": warnings,
@@ -194,6 +196,10 @@ def _collect_signals_node(settings: Settings, strict_live_mode: bool | None):
             warnings.append("Strict live mode is enabled and no live signals were collected; fallback disabled.")
         if settings.scout_use_live_sources and adapter_count > 0 and adapter_failures == adapter_count:
             warnings.append("All enabled scout adapters failed in this run. Check DNS/network timeout and source accessibility.")
+        filtered_out_count = int(collection_report.get("filtered_out_count", 0))
+        candidate_signal_count = int(collection_report.get("candidate_signal_count", 0))
+        if candidate_signal_count > 0 and filtered_out_count == candidate_signal_count:
+            warnings.append("Scout quality filter removed all candidate signals; try broader niche keywords or lower SCOUT_MIN_RELEVANCE_SCORE.")
 
         scout_report = {
             "signal_count": len(signals),
@@ -211,6 +217,13 @@ def _collect_signals_node(settings: Settings, strict_live_mode: bool | None):
             "adapter_success_count": collection_report.get("adapter_success_count", 0),
             "adapter_failure_count": collection_report.get("adapter_failure_count", 0),
             "adapter_empty_count": collection_report.get("adapter_empty_count", 0),
+            "min_relevance_score": collection_report.get("min_relevance_score", 0.0),
+            "candidate_signal_count": collection_report.get("candidate_signal_count", 0),
+            "filtered_out_count": collection_report.get("filtered_out_count", 0),
+            "kept_signal_count": collection_report.get("kept_signal_count", len(signals)),
+            "avg_relevance_score": collection_report.get("avg_relevance_score", 0.0),
+            "top_relevance_score": collection_report.get("top_relevance_score", 0.0),
+            "filtered_examples": collection_report.get("filtered_examples", []),
         }
         return {"raw_signals": signals, "scout_report": scout_report, "warnings": warnings}
 
@@ -274,7 +287,16 @@ def _persist_node(settings: Settings, skip_persist: bool):
                 clusters=state.get("clusters", []),
                 opportunities=state.get("opportunities", []),
             )
-            return {"persisted_opportunity_ids": result["opportunity_ids"], "warnings": warnings}
+            deduped_existing_ids = result.get("deduped_existing_opportunity_ids", [])
+            if deduped_existing_ids:
+                warnings.append(
+                    "24h dedupe skipped duplicate opportunities for existing niche+cluster_key entries."
+                )
+            return {
+                "persisted_opportunity_ids": result["opportunity_ids"],
+                "deduped_existing_opportunity_ids": deduped_existing_ids,
+                "warnings": warnings,
+            }
         except DatabaseUnavailableError as exc:
             warnings.append(f"Persistence skipped: {exc}")
             return {"persisted_opportunity_ids": [], "warnings": warnings}

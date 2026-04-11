@@ -20,6 +20,7 @@ class ScoutAgentTests(unittest.TestCase):
         self.assertEqual(len(signals), 3)
         self.assertIn("external_id", signals[0])
         self.assertIn("tags", signals[0])
+        self.assertIn("relevance_score", signals[0])
         self.assertGreaterEqual(len(signals[0]["tags"]), 1)
 
     def test_source_breakdown(self):
@@ -27,6 +28,12 @@ class ScoutAgentTests(unittest.TestCase):
         signals = scout.collect(niche="local business customer-review intelligence", max_signals=5)
         breakdown = scout.source_breakdown(signals)
         self.assertGreaterEqual(sum(breakdown.values()), 5)
+
+    def test_chinese_niche_tokenization(self):
+        scout = ScoutAgent(use_live_sources=False)
+        tokens = scout._tokenize_niche("本地商家客户评价")
+        self.assertIn("客户", tokens)
+        self.assertIn("评价", tokens)
 
 
 class SynthesizerAgentTests(unittest.TestCase):

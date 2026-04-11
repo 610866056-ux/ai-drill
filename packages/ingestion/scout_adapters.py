@@ -193,3 +193,47 @@ class HackerNewsApiAdapter:
                 break
 
         return items
+
+
+@dataclass
+class V2EXHotAdapter:
+    name: str = "v2ex_hot"
+    source_type: str = "local_forum"
+    user_agent: str = "AI-Drill-Scout/0.1"
+
+    def fetch(self, niche: str, limit: int, timeout_seconds: float) -> list[dict[str, Any]]:
+        endpoint = "https://www.v2ex.com/api/topics/hot.json"
+        try:
+            raw_text = _fetch_url(endpoint, timeout_seconds=timeout_seconds, user_agent=self.user_agent)
+            payload = json.loads(raw_text)
+        except (urllib.error.URLError, TimeoutError, ValueError, json.JSONDecodeError):
+            return []
+
+        if not isinstance(payload, list):
+            return []
+
+        items: list[dict[str, Any]] = []
+        for topic in payload:
+            if not isinstance(topic, dict):
+                continue
+            title = str(topic.get("title") or "").strip()
+            content = str(topic.get("content") or topic.get("content_rendered") or "").strip()
+            topic_id = str(topic.get("id") or "").strip()
+            if not title:
+                continue
+            url = f"https://www.v2ex.com/t/{topic_id}" if topic_id else "https://www.v2ex.com/"
+            items.append(
+                {
+                    "external_id": topic_id or None,
+                    "source": "v2ex:hot",
+                    "source_url": "https://www.v2ex.com/api/topics/hot.json",
+                    "source_type": self.source_type,
+                    "title": title,
+                    "text": _strip_html(content) or title,
+                    "url": url,
+                }
+            )
+            if len(items) >= limit:
+                break
+
+        return items

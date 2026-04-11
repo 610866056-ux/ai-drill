@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from packages.agents.scout import ScoutAgent
-from packages.ingestion.scout_adapters import HackerNewsApiAdapter, RSSFeedAdapter, RedditForumAdapter
+from packages.ingestion.scout_adapters import HackerNewsApiAdapter, RSSFeedAdapter, RedditForumAdapter, V2EXHotAdapter
 
 
 def _mock_urlopen_with_text(payload: str):
@@ -62,6 +62,22 @@ class HackerNewsApiAdapterTests(unittest.TestCase):
         items = adapter.fetch(niche="test niche", limit=2, timeout_seconds=1.0)
         self.assertEqual(len(items), 1)
         self.assertEqual(items[0]["external_id"], "123")
+
+
+class V2EXHotAdapterTests(unittest.TestCase):
+    @patch("packages.ingestion.scout_adapters.urllib.request.urlopen")
+    def test_fetch_v2ex_hot_topics(self, mock_urlopen):
+        mock_urlopen.return_value = _mock_urlopen_with_text(
+            """[
+              {"id": 1001, "title": "本地商家评论自动化", "content": "用户投诉回复慢"},
+              {"id": 1002, "title": "第二条", "content": "测试内容"}
+            ]"""
+        )
+        adapter = V2EXHotAdapter()
+        items = adapter.fetch(niche="customer reviews", limit=1, timeout_seconds=1.0)
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["source"], "v2ex:hot")
+        self.assertEqual(items[0]["source_type"], "local_forum")
 
 
 class ScoutLiveCollectionTests(unittest.TestCase):
@@ -177,6 +193,36 @@ class ScoutLiveCollectionTests(unittest.TestCase):
         self.assertEqual(report["adapter_success_count"], 1)
         self.assertEqual(report["adapter_diagnostics"][0]["attempts"], 2)
         self.assertIn("temporary issue", " ".join(report["adapter_diagnostics"][0]["errors"]))
+
+    def test_collect_filters_low_relevance_when_threshold_is_high(self):
+        class WeakSignalAdapter:
+            name = "weak_adapter"
+            source_type = "public_api"
+
+            def fetch(self, niche: str, limit: int, timeout_seconds: float):
+                return [
+                    {
+                        "external_id": "weak-1",
+                        "source": "weak:api",
+                        "source_url": "https://example.com/api",
+                        "source_type": "public_api",
+                        "title": "hello",
+                        "text": "generic text",
+                        "url": "https://example.com/item",
+                    }
+                ]
+
+        scout = ScoutAgent(
+            use_live_sources=True,
+            strict_live_mode=True,
+            adapter_config={"min_relevance_score": 90},
+            adapters=[WeakSignalAdapter()],
+        )
+        signals = scout.collect(niche="customer reviews", max_signals=3)
+        self.assertEqual(len(signals), 0)
+        report = scout.last_collection_report
+        self.assertEqual(report["filtered_out_count"], 1)
+        self.assertEqual(report["kept_signal_count"], 0)
 
 
 if __name__ == "__main__":

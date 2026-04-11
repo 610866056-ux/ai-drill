@@ -52,9 +52,37 @@ class OfferOrderRepositoryMixin:
                 )
                 campaign_id = int(cur.fetchone()[0])
 
+                cur.execute(
+                    """
+                    INSERT INTO leads (
+                        campaign_id, channel, contact_name, contact_identifier, company, fit_score, status, metadata
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                    RETURNING id
+                    """,
+                    (
+                        campaign_id,
+                        outreach_asset.get("channel", "email"),
+                        "",
+                        f"auto-lead-{campaign_id}",
+                        "",
+                        65.0,
+                        "discovered",
+                        self._to_jsonb(
+                            {
+                                "seeded_by": "offer_forge_workflow",
+                                "lead_profile": outreach_asset.get("lead_profile", ""),
+                                "personalization_tokens": outreach_asset.get("personalization_tokens", []),
+                                "offer_name": offer_draft.get("offer_name", ""),
+                            }
+                        ),
+                    ),
+                )
+                lead_id = int(cur.fetchone()[0])
+
             conn.commit()
 
-        return {"offer_id": offer_id, "campaign_id": campaign_id}
+        return {"offer_id": offer_id, "campaign_id": campaign_id, "lead_id": lead_id}
 
     def create_order(
         self,
@@ -76,6 +104,50 @@ class OfferOrderRepositoryMixin:
                 row = cur.fetchone()
             conn.commit()
         return dict(row)
+
+    def list_offers(self, limit: int = 20, statuses: list[str] | None = None) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            with conn.cursor(row_factory=psycopg.rows.dict_row) as cur:
+                if statuses:
+                    cur.execute(
+                        """
+                        SELECT
+                            ofr.id,
+                            ofr.opportunity_id,
+                            ofr.name,
+                            ofr.cta,
+                            ofr.status,
+                            ofr.created_at,
+                            op.title AS opportunity_title,
+                            op.niche AS opportunity_niche
+                        FROM offers ofr
+                        LEFT JOIN opportunities op ON ofr.opportunity_id = op.id
+                        WHERE ofr.status = ANY(%s)
+                        ORDER BY ofr.created_at DESC
+                        LIMIT %s
+                        """,
+                        (statuses, limit),
+                    )
+                else:
+                    cur.execute(
+                        """
+                        SELECT
+                            ofr.id,
+                            ofr.opportunity_id,
+                            ofr.name,
+                            ofr.cta,
+                            ofr.status,
+                            ofr.created_at,
+                            op.title AS opportunity_title,
+                            op.niche AS opportunity_niche
+                        FROM offers ofr
+                        LEFT JOIN opportunities op ON ofr.opportunity_id = op.id
+                        ORDER BY ofr.created_at DESC
+                        LIMIT %s
+                        """,
+                        (limit,),
+                    )
+                return [dict(row) for row in cur.fetchall()]
 
     def list_orders(self, limit: int = 20, statuses: list[str] | None = None) -> list[dict[str, Any]]:
         with self._connect() as conn:
@@ -102,6 +174,80 @@ class OfferOrderRepositoryMixin:
                         (limit,),
                     )
                 return [dict(row) for row in cur.fetchall()]
+
+    def list_leads(self, limit: int = 20, statuses: list[str] | None = None) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            with conn.cursor(row_factory=psycopg.rows.dict_row) as cur:
+                if statuses:
+                    cur.execute(
+                        """
+                        SELECT id, campaign_id, channel, contact_name, contact_identifier, company, fit_score, status, metadata, created_at, updated_at
+                        FROM leads
+                        WHERE status = ANY(%s)
+                        ORDER BY created_at DESC
+                        LIMIT %s
+                        """,
+                        (statuses, limit),
+                    )
+                else:
+                    cur.execute(
+                        """
+                        SELECT id, campaign_id, channel, contact_name, contact_identifier, company, fit_score, status, metadata, created_at, updated_at
+                        FROM leads
+                        ORDER BY created_at DESC
+                        LIMIT %s
+                        """,
+                        (limit,),
+                    )
+                return [dict(row) for row in cur.fetchall()]
+
+    def update_lead_status(self, lead_id: int, status: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            with conn.cursor(row_factory=psycopg.rows.dict_row) as cur:
+                cur.execute(
+                    """
+                    UPDATE leads
+                    SET status = %s, updated_at = NOW()
+                    WHERE id = %s
+                    RETURNING id, status, updated_at
+                    """,
+                    (status, lead_id),
+                )
+                row = cur.fetchone()
+            conn.commit()
+        return dict(row) if row else None
+
+    def update_campaign_status(self, campaign_id: int, status: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            with conn.cursor(row_factory=psycopg.rows.dict_row) as cur:
+                cur.execute(
+                    """
+                    UPDATE campaigns
+                    SET status = %s, updated_at = NOW()
+                    WHERE id = %s
+                    RETURNING id, status, updated_at
+                    """,
+                    (status, campaign_id),
+                )
+                row = cur.fetchone()
+            conn.commit()
+        return dict(row) if row else None
+
+    def update_order_status(self, order_id: int, status: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            with conn.cursor(row_factory=psycopg.rows.dict_row) as cur:
+                cur.execute(
+                    """
+                    UPDATE orders
+                    SET status = %s, updated_at = NOW()
+                    WHERE id = %s
+                    RETURNING id, status, updated_at
+                    """,
+                    (status, order_id),
+                )
+                row = cur.fetchone()
+            conn.commit()
+        return dict(row) if row else None
 
     def get_order(self, order_id: int) -> dict[str, Any] | None:
         with self._connect() as conn:

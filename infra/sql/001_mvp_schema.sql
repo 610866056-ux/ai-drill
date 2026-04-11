@@ -61,13 +61,16 @@ CREATE TABLE IF NOT EXISTS offers (
 
 CREATE TABLE IF NOT EXISTS leads (
     id BIGSERIAL PRIMARY KEY,
+    campaign_id BIGINT,
     channel TEXT NOT NULL,
     contact_name TEXT NOT NULL DEFAULT '',
     contact_identifier TEXT NOT NULL,
     company TEXT NOT NULL DEFAULT '',
     fit_score NUMERIC(6,2) NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'discovered',
     metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS campaigns (
@@ -76,7 +79,8 @@ CREATE TABLE IF NOT EXISTS campaigns (
     channel TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'draft',
     cadence JSONB NOT NULL DEFAULT '[]'::jsonb,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS orders (
@@ -129,6 +133,33 @@ CREATE TABLE IF NOT EXISTS prompt_promotion_events (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE campaigns
+    ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
+ALTER TABLE leads
+    ADD COLUMN IF NOT EXISTS campaign_id BIGINT;
+
+ALTER TABLE leads
+    ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'discovered';
+
+ALTER TABLE leads
+    ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conname = 'fk_leads_campaign_id'
+    ) THEN
+        ALTER TABLE leads
+            ADD CONSTRAINT fk_leads_campaign_id
+            FOREIGN KEY (campaign_id)
+            REFERENCES campaigns(id)
+            ON DELETE SET NULL;
+    END IF;
+END $$;
+
 CREATE INDEX IF NOT EXISTS idx_opportunities_status_created
     ON opportunities (status, created_at DESC);
 
@@ -137,3 +168,9 @@ CREATE INDEX IF NOT EXISTS idx_signal_items_collected
 
 CREATE INDEX IF NOT EXISTS idx_prompt_promotion_events_key_created
     ON prompt_promotion_events (prompt_key, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_leads_status_created
+    ON leads (status, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_orders_status_created
+    ON orders (status, created_at DESC);

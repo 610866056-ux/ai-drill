@@ -1,0 +1,158 @@
+{
+  "name": "AI Drill - Weekly Sellable Pack Dispatch",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "weeksInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        240,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "http://host.docker.internal:8000/reports/weekly-sellable-pack?window_days=7&top_n=3"
+      },
+      "id": "fetch-weekly-pack",
+      "name": "Fetch Weekly Pack",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        500,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\n  \"subject\": \"AI Drill Weekly High-Value Opportunities\",\n  \"markdown\": \"{{$json[\"markdown\"]}}\",\n  \"generated_at\": \"{{$json[\"generated_at\"]}}\",\n  \"niche\": \"{{$json[\"niche\"]}}\"\n}"
+      },
+      "id": "format-dispatch-payload",
+      "name": "Format Dispatch Payload",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        760,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://open.feishu.cn/open-apis/bot/v2/hook/YOUR_FEISHU_WEBHOOK",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"msg_type\": \"text\",\n  \"content\": {\n    \"text\": \"{{$json[\"subject\"]}}\\n\\n{{$json[\"markdown\"]}}\"\n  }\n}"
+      },
+      "id": "dispatch-feishu",
+      "name": "Dispatch to Feishu",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1040,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=YOUR_WECOM_KEY",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"msgtype\": \"markdown\",\n  \"markdown\": {\n    \"content\": \"{{$json[\"subject\"]}}\\n\\n{{$json[\"markdown\"]}}\"\n  }\n}"
+      },
+      "id": "dispatch-wecom",
+      "name": "Dispatch to WeCom",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1040,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "ops@example.com",
+        "subject": "={{$json[\"subject\"]}}",
+        "text": "={{$json[\"markdown\"]}}"
+      },
+      "id": "dispatch-email",
+      "name": "Dispatch to Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1040,
+        340
+      ]
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Fetch Weekly Pack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Weekly Pack": {
+      "main": [
+        [
+          {
+            "node": "Format Dispatch Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Dispatch Payload": {
+      "main": [
+        [
+          {
+            "node": "Dispatch to Feishu",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Dispatch to WeCom",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Dispatch to Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {},
+  "versionId": "ai-drill-weekly-pack-dispatch-v1",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    "ai-drill",
+    "weekly-pack",
+    "dispatch"
+  ]
+}

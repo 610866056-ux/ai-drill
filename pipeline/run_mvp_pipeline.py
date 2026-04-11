@@ -50,8 +50,11 @@ def run_pipeline(
         print(json.dumps({"stage": "discovery_warnings", "warnings": discovery["warnings"]}, ensure_ascii=False))
 
     persisted_ids = discovery.get("persisted_opportunity_ids", [])
+    deduped_existing_ids = discovery.get("deduped_existing_opportunity_ids", [])
     if persisted_ids:
         opportunity_id = int(persisted_ids[0])
+    elif deduped_existing_ids:
+        opportunity_id = int(deduped_existing_ids[0])
     else:
         pending = repo.list_pending_opportunities(limit=1)
         if not pending:
@@ -100,6 +103,7 @@ def run_pipeline(
             "opportunity_id": opportunity_id,
             "offer_id": offer_id,
             "campaign_id": offer_forge.get("persisted_campaign_id"),
+            "lead_id": offer_forge.get("persisted_lead_id"),
             "order_id": order_id,
             "deliverable_id": fulfillment.get("persisted_deliverable_id"),
             "prompt_version_id": fulfillment.get("persisted_prompt_version_id"),
@@ -110,6 +114,7 @@ def run_pipeline(
                 "collection_mode": discovery.get("scout_report", {}).get("collection_mode"),
                 "ranked_count": len(discovery_opportunities),
                 "top_title": top_discovery.get("title"),
+                "deduped_existing_count": len(discovery.get("deduped_existing_opportunity_ids", [])),
             },
             "offer_forge": {
                 "offer_name": offer_forge.get("offer_draft", {}).get("offer_name"),

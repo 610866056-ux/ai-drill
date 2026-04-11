@@ -37,3 +37,5 @@ build/
 # Local data / runtime
 tmp/
 .cache/
+perf_logs/
+perf_logs_smoke/

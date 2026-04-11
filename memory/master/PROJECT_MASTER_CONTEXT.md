@@ -32,9 +32,9 @@ Sell certainty, not generic AI services.
 - VS Code should open the repo through WSL
 - Python environment strategy is `venv` first
 
-## Status snapshot (2026-04-10)
+## Status snapshot (2026-04-11)
 - Branch: `codex/phase6-hardening-and-ops`
-- Phase target in progress: Blueprint Phase 7 (model-routed core generation + auto rollback guardrails)
+- Phase target in progress: productization packaging + signal quality + funnel instrumentation + outbound dispatch
 - API and CLI are runnable
 - LangGraph flows now include hole-discovery, offer-forge, fulfillment-assembly, improvement-loop
 - Memory tree expanded with architecture/decision/workflow/changelog docs
@@ -147,6 +147,46 @@ Sell certainty, not generic AI services.
 - added GitHub Actions CI workflow to run unit tests on push/PR
 - added LiteLLM request timeout and retry controls, plus hard-timeout guard to avoid blocking pipelines
 
+### Phase 11.0 - Performance benchmark tooling (completed in feature branch)
+- added `scripts/perf_benchmark.py` for repeatable multi-run end-to-end MVP benchmarking
+- benchmark summary now reports latency stats (`avg`, `median`, `p50`, `p95`, `min`, `max`)
+- benchmark summary now reports execution health (`success_count`, `failure_count`, `success_rate`)
+- benchmark summary now reports model fallback quality signals for offer/delivery eval sources
+- benchmark artifacts are persisted under `perf_logs/` as per-run JSON and timestamped summary JSON
+- added `make perf-benchmark` entry and README usage docs for one-command execution
+
+### Phase 11.1 - Operator frontend console (completed in feature branch)
+- added browser-based operator console at `/console` for workflow control and status review
+- added API endpoints for approved opportunities, offers, orders, and order creation
+- wired frontend actions for discovery, opportunity approval, offer forge, order creation, fulfillment, and improvement loop
+- added dashboard/health panels and live tables for pending/approved opportunities and offers/orders
+- added tests for new API endpoints and console route
+
+### Phase 11.2 - Operator console i18n (completed in feature branch)
+- added optional Chinese/English language switch in operator console UI
+- localized static UI text, section labels, table headers, and form controls
+- localized dynamic status fields (`approved`, `pending_review`, `draft`, `new`, `in_review`, health states)
+- localized runtime action log messages for workflow actions and refresh failures
+- added browser-language auto-detection (`zh*` defaults to Chinese, otherwise English)
+
+### Phase 11.3 - Duplicate control (completed in feature branch)
+- frontend: added `Latest only` dedupe view toggles for pending/approved opportunities and offers
+- frontend: dedupe rendering keeps only the newest row per title (or per opportunity title in offers panel)
+- backend: added 24-hour dedupe guard in discovery persistence for same `niche + cluster_key`
+- backend: discovery output now surfaces `deduped_existing_opportunity_ids`
+- pipeline fallback now reuses deduped existing opportunity IDs when no new insert occurs
+- tests added for pipeline dedupe fallback and persistence dedupe warning behavior
+
+### Phase 11.4 - Productization and funnel instrumentation (completed in feature branch)
+- productized weekly sellable pack output added (`top 3 opportunities + evidence links + risk + actions + execution asset`)
+- API/CLI weekly pack entrypoints added and documented
+- Scout quality filtering now includes relevance score and filter reason; low-score signals are filtered before clustering/scoring
+- Chinese/local source coverage expanded (V2EX + CN RSS defaults) with bilingual relevance keyword support
+- lead/campaign/order lifecycle update commands and API endpoints added for conversion tracking
+- dashboard now includes lead funnel conversion proxies and weekly growth metrics
+- n8n weekly dispatch template added for Email / Feishu / WeCom
+- signal inspection entrypoints added (`signals` CLI and `/signals/recent` API)
+
 ## Current capabilities
 - discover and rank opportunities from public-signal-like inputs
 - generate offers and outreach assets from approved opportunities
@@ -160,6 +200,13 @@ Sell certainty, not generic AI services.
 - quickly probe scout source connectivity and retry behavior before running full workflows
 - onboard new operators faster with architecture and daily runbook docs
 - improve maintainability and reliability with cleaner repo, CI gate, and timeout guardrails
+- measure runtime and evaluator stability with repeatable benchmark tooling and persisted perf artifacts
+- operate the full workflow from browser UI without relying on CLI-only operation for common tasks
+- support bilingual operator usage with Chinese as a selectable frontend language
+- reduce operator noise and DB growth from repeated opportunities in short windows
+- package weekly outputs into a sellable report format with direct execution assets
+- inspect persisted signal quality metadata (relevance score + filter reason) from API/CLI
+- track lead funnel lifecycle states and week-over-week growth in operator dashboard
 
 ## Open gaps against full blueprint
 - model-routed generation is enhancement-oriented; no strict structured eval harness for every agent yet
@@ -168,7 +215,7 @@ Sell certainty, not generic AI services.
 - client portal and billing automation not started
 
 ## Current next step
-Blueprint Phase 8: deeper retrieval integration (Qdrant-backed context memory) + Docling ingestion path.
+Blueprint Phase 8+: retrieval depth (Qdrant-backed context memory), Docling ingestion, and channel conversion automation hardening.
 
 ## Memory index
 - Architecture tree: `memory/architecture/SYSTEM_TREE.md`
@@ -199,3 +246,8 @@ Blueprint Phase 8: deeper retrieval integration (Qdrant-backed context memory) +
 - `memory/changelog/2026-04-10_DISCOVERY_CONNECTIVITY_TOOLING_UPDATE.md`
 - `memory/changelog/2026-04-10_OPERATOR_DOCS_AND_ARCHITECTURE_UPDATE.md`
 - `memory/changelog/2026-04-11_ENGINEERING_HARDENING_UPDATE.md`
+- `memory/changelog/2026-04-11_PERFORMANCE_BENCHMARK_TOOLING_UPDATE.md`
+- `memory/changelog/2026-04-11_OPERATOR_FRONTEND_CONSOLE_UPDATE.md`
+- `memory/changelog/2026-04-11_OPERATOR_CONSOLE_I18N_UPDATE.md`
+- `memory/changelog/2026-04-11_DUPLICATE_CONTROL_UPDATE.md`
+- `memory/changelog/2026-04-11_PRODUCTIZATION_SIGNAL_QUALITY_FUNNEL_UPDATE.md`

@@ -10,6 +10,7 @@ from apps.api.src.main import (
     OpsNotificationTestRequest,
     PromptRollbackRequest,
 )
+from fastapi.responses import FileResponse
 
 
 class ApiMainTests(unittest.TestCase):
@@ -160,6 +161,83 @@ class ApiMainTests(unittest.TestCase):
         mock_approve.return_value = {"id": 1, "status": "approved"}
         payload = main.approve_opportunity(opportunity_id=1)
         self.assertEqual(payload["item"]["status"], "approved")
+
+    def test_operator_console_endpoint(self):
+        payload = main.operator_console()
+        self.assertIsInstance(payload, FileResponse)
+
+    @patch.object(main.repo, "list_approved_opportunities")
+    def test_list_approved_opportunities_endpoint(self, mock_list):
+        mock_list.return_value = [{"id": 2, "status": "approved"}]
+        payload = main.list_approved_opportunities(limit=5)
+        self.assertEqual(len(payload["items"]), 1)
+        self.assertEqual(payload["items"][0]["id"], 2)
+
+    @patch.object(main.repo, "list_offers")
+    def test_list_offers_endpoint(self, mock_list):
+        mock_list.return_value = [{"id": 7, "name": "Offer A"}]
+        payload = main.list_offers(limit=5)
+        self.assertEqual(len(payload["items"]), 1)
+        self.assertEqual(payload["items"][0]["name"], "Offer A")
+
+    @patch.object(main.repo, "list_orders")
+    def test_list_orders_endpoint(self, mock_list):
+        mock_list.return_value = [{"id": 9, "client_name": "Demo"}]
+        payload = main.list_orders(limit=5)
+        self.assertEqual(len(payload["items"]), 1)
+        self.assertEqual(payload["items"][0]["id"], 9)
+
+    @patch.object(main.repo, "list_signal_items")
+    def test_list_recent_signals_endpoint(self, mock_list):
+        mock_list.return_value = [{"id": 31, "title": "signal", "relevance_score": 46.0}]
+        payload = main.list_recent_signals(limit=5, niche="customer reviews")
+        self.assertEqual(len(payload["items"]), 1)
+        self.assertEqual(payload["items"][0]["id"], 31)
+
+    @patch.object(main.repo, "create_order")
+    def test_create_order_endpoint(self, mock_create):
+        mock_create.return_value = {"id": 12, "offer_id": 3, "client_name": "Demo", "status": "new"}
+        payload = main.create_order(
+            main.CreateOrderRequest(
+                offer_id=3,
+                client_name="Demo",
+                status="new",
+                intake_payload={"notes": "hello"},
+            )
+        )
+        self.assertEqual(payload["item"]["id"], 12)
+        self.assertEqual(payload["item"]["offer_id"], 3)
+
+    @patch.object(main.repo, "update_lead_status")
+    def test_update_lead_status_endpoint(self, mock_update):
+        mock_update.return_value = {"id": 1, "status": "contacted"}
+        payload = main.update_lead_status(lead_id=1, payload=main.StatusUpdateRequest(status="contacted"))
+        self.assertEqual(payload["item"]["status"], "contacted")
+
+    @patch.object(main.repo, "update_campaign_status")
+    def test_update_campaign_status_endpoint(self, mock_update):
+        mock_update.return_value = {"id": 2, "status": "active"}
+        payload = main.update_campaign_status(campaign_id=2, payload=main.StatusUpdateRequest(status="active"))
+        self.assertEqual(payload["item"]["status"], "active")
+
+    @patch.object(main.repo, "update_order_status")
+    def test_update_order_status_endpoint(self, mock_update):
+        mock_update.return_value = {"id": 3, "status": "in_review"}
+        payload = main.update_order_status(order_id=3, payload=main.StatusUpdateRequest(status="in_review"))
+        self.assertEqual(payload["item"]["status"], "in_review")
+
+    @patch("apps.api.src.main.build_weekly_sellable_pack")
+    def test_weekly_sellable_pack_endpoint(self, mock_pack):
+        mock_pack.return_value = {
+            "generated_at": "2026-04-11T00:00:00+00:00",
+            "window_days": 7,
+            "niche": "customer reviews",
+            "top_opportunities": [{"opportunity_id": 1}],
+            "markdown": "# Weekly Pack",
+        }
+        payload = main.weekly_sellable_pack(window_days=7, niche="customer reviews", top_n=3)
+        self.assertEqual(payload["window_days"], 7)
+        self.assertEqual(len(payload["top_opportunities"]), 1)
 
 
 if __name__ == "__main__":
