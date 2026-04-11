@@ -39,6 +39,8 @@ class Settings(BaseModel):
     openai_api_key: str = os.getenv("OPENAI_API_KEY", "")
     litellm_model: str = os.getenv("LITELLM_MODEL", "gpt-4o-mini")
     litellm_api_base: str = os.getenv("LITELLM_API_BASE", "")
+    litellm_request_timeout_seconds: float = float(os.getenv("LITELLM_REQUEST_TIMEOUT_SECONDS", "25"))
+    litellm_max_retries: int = int(os.getenv("LITELLM_MAX_RETRIES", "1"))
     enable_model_routing: bool = _as_bool(os.getenv("ENABLE_MODEL_ROUTING"), False)
     model_route_offer_architect: bool = _as_bool(os.getenv("MODEL_ROUTE_OFFER_ARCHITECT"), True)
     model_route_outreach: bool = _as_bool(os.getenv("MODEL_ROUTE_OUTREACH"), True)

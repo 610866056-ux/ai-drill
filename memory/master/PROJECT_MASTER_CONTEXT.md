@@ -141,6 +141,12 @@ Sell certainty, not generic AI services.
 - added daily operating and troubleshooting guide in `docs/OPERATOR_5MIN_RUNBOOK.md`
 - linked operator docs from repository `README.md`
 
+### Phase 10.9 - Engineering hardening (completed in feature branch)
+- removed tracked `.venv/` artifacts from Git index to restore repository hygiene
+- split monolithic `packages/db/repository.py` into domain-specific repository modules with a stable facade
+- added GitHub Actions CI workflow to run unit tests on push/PR
+- added LiteLLM request timeout and retry controls, plus hard-timeout guard to avoid blocking pipelines
+
 ## Current capabilities
 - discover and rank opportunities from public-signal-like inputs
 - generate offers and outreach assets from approved opportunities
@@ -153,6 +159,7 @@ Sell certainty, not generic AI services.
 - inspect discovery adapter-level health directly from workflow output without reading logs
 - quickly probe scout source connectivity and retry behavior before running full workflows
 - onboard new operators faster with architecture and daily runbook docs
+- improve maintainability and reliability with cleaner repo, CI gate, and timeout guardrails
 
 ## Open gaps against full blueprint
 - model-routed generation is enhancement-oriented; no strict structured eval harness for every agent yet
@@ -191,3 +198,4 @@ Blueprint Phase 8: deeper retrieval integration (Qdrant-backed context memory) +
 - `memory/changelog/2026-04-10_DISCOVERY_STRICT_LIVE_DIAGNOSTICS_UPDATE.md`
 - `memory/changelog/2026-04-10_DISCOVERY_CONNECTIVITY_TOOLING_UPDATE.md`
 - `memory/changelog/2026-04-10_OPERATOR_DOCS_AND_ARCHITECTURE_UPDATE.md`
+- `memory/changelog/2026-04-11_ENGINEERING_HARDENING_UPDATE.md`
